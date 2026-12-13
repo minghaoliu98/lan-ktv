@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>LAN KTV</title>
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <link rel="stylesheet" href="player.css" />
+</head>
+<body>
+  <div id="stage">
+    <div id="yt-holder"></div>
+  </div>
+
+  <!-- 待机画面 -->
+  <section id="idle" class="screen">
+    <h1>LAN KTV</h1>
+    <img id="idle-qr" class="qr big" alt="二维码" />
+    <p class="hint">手机连同一个 Wi-Fi，扫码点歌</p>
+    <p id="idle-url" class="url"></p>
+    <ol id="idle-queue" class="queue-preview"></ol>
+    <p id="resume-hint" class="resume hidden">上次的歌单已恢复 · 在手机上按 ▶ 继续</p>
+  </section>
+
+  <!-- 过渡画面：下一首 -->
+  <section id="transition" class="screen hidden">
+    <p class="label">下一首</p>
+    <h2 id="tr-title"></h2>
+    <p id="tr-by"></p>
+  </section>
+
+  <!-- 浮层：不遮挡底部 25%（字幕区） -->
+  <div id="overlay">
+    <div id="now" class="pill hidden"></div>
+    <div id="next" class="pill hidden"></div>
+    <div id="corner-qr" class="hidden">
+      <img id="small-qr" class="qr" alt="二维码" />
+      <span>扫码点歌</span>
+    </div>
+    <div id="stalled" class="banner hidden">网络连接中断，正在重试…</div>
+    <div id="paused" class="banner hidden">已暂停</div>
+    <div id="toasts"></div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="player.js"></script>
+</body>
+</html>

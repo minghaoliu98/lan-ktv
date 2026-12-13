@@ -1,0 +1,26 @@
+schema: spec-driven
+
+context: |
+  项目：LAN KTV —— 本地运行的家庭/派对 KTV 桌面程序（macOS + Windows）。
+  - 电脑端：Electron 桌面程序，内含 Node.js 局域网服务器 + 全屏播放器窗口。
+  - 素材源：YouTube。播放使用官方 YouTube IFrame Player API（不下载视频）。
+  - 搜索：内置 yt-dlp 仅抓取搜索元数据（ytsearch），无需 API key。
+  - 手机端：同一局域网内扫二维码打开网页（无需安装 App），界面仿 YouTube，
+    每个视频带 "Add to Queue" 与 "插歌" 按钮，可遥控播放。
+  - 人声消除：在系统音频层处理（虚拟声卡回采 → AudioWorklet 处理 → 输出到真实音箱），
+    不在网页/iframe 内处理（跨域限制拿不到 iframe 音频）。
+  - 技术栈：Electron 33+, Node.js 20+, TypeScript, Express, Socket.IO,
+    better-sqlite3, qrcode, Vite + Vue 3（手机端）, electron-builder 打包。
+  - 仅个人/家庭局域网使用，不对公网开放。
+  - 文档语言：中文；规范关键词保留英文（SHALL / MUST / WHEN / THEN）。
+
+rules:
+  proposal:
+    - 明确写出 Non-Goals，防止范围膨胀
+  specs:
+    - 每条 Requirement 至少一个 Scenario，Scenario 使用 WHEN/THEN
+    - Requirement 正文必须包含 SHALL 或 MUST
+  design:
+    - 涉及跨平台差异（macOS / Windows）的地方必须分别说明
+  tasks:
+    - 按模块分组，单个任务控制在 2 小时左右

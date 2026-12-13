@@ -1,0 +1,46 @@
+{
+  "name": "@ktv/desktop",
+  "productName": "LAN KTV",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-static.mjs",
+    "start": "electron .",
+    "test": "tsc -p tsconfig.json && node --test \"dist/test/**/*.test.js\"",
+    "postinstall": "electron-builder install-app-deps",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.7.0",
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/express": "^4.17.21",
+    "@types/node": "^20.17.0",
+    "@types/qrcode": "^1.5.5",
+    "electron": "33.4.11",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.6.3"
+  },
+  "build": {
+    "appId": "us.debont.lanktv",
+    "electronVersion": "33.4.11",
+    "productName": "LAN KTV",
+    "directories": { "output": "release" },
+    "files": [ "dist/**/*", "package.json" ],
+    "extraResources": [ { "from": "resources/bin", "to": "bin", "filter": [ "**/*" ] } ],
+    "win": { "target": [ { "target": "nsis", "arch": [ "x64" ] } ] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
+    "mac": {
+      "target": [ { "target": "dmg", "arch": [ "universal" ] } ],
+      "category": "public.app-category.entertainment",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "用于从虚拟声卡（BlackHole）读取播放声音，实现原唱/伴唱切换。"
+      }
+    }
+  }
+}
