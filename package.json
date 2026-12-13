@@ -8,6 +8,8 @@
     "apps/mobile"
   ],
   "scripts": {
+    "postinstall": "npm run rebuild:native",
+    "rebuild:native": "electron-rebuild -f -w better-sqlite3 -m apps/desktop",
     "fetch:ytdlp": "node scripts/fetch-yt-dlp.mjs",
     "build:mobile": "npm run build -w apps/mobile",
     "build:desktop": "npm run build -w apps/desktop",
@@ -16,6 +18,9 @@
     "dev:mobile": "npm run dev -w apps/mobile",
     "dist": "npm run build && npm run dist -w apps/desktop",
     "test": "npm run test -w apps/desktop"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^3.6.1"
   },
   "engines": {
     "node": ">=20"

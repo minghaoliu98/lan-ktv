@@ -8,7 +8,6 @@
     "build": "tsc -p tsconfig.json && node scripts/copy-static.mjs",
     "start": "electron .",
     "test": "tsc -p tsconfig.json && node --test \"dist/test/**/*.test.js\"",
-    "postinstall": "electron-builder install-app-deps",
     "dist": "electron-builder"
   },
   "dependencies": {
