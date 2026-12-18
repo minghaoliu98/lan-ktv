@@ -32,6 +32,7 @@ input[type=range] { flex: 1; accent-color: var(--accent); }
   transition: transform .2s; }
 .switch.on { background: var(--accent); }
 .switch.on i { transform: translateX(18px); }
+.vb { margin: 0 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 details { margin-top: 14px; font-size: 13px; line-height: 1.6; }
 summary { cursor: pointer; font-weight: 600; }
 details p { margin: 6px 0; color: var(--muted); }

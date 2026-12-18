@@ -1,5 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, type WebContents } from 'electron';
 import { randomBytes } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Db } from './services/db';
 import { KtvCore } from './services/ktv';
@@ -123,7 +125,34 @@ app.whenReady().then(async () => {
     platform: process.platform,
     adBlock: saved.adBlock,
     ytLoggedIn,
+    vbcable: {
+      bundled: process.platform === 'win32' && existsSync(vbcableSetup()),
+      installed: vbcableInstalled() || !!lastReport?.available,
+    },
   });
+
+  // ---------- VB-Cable（伴唱用虚拟声卡，VB-Audio 的捐赠软件，驱动包原样随安装程序分发） ----------
+  function vbcableSetup() {
+    const dir = app.isPackaged ? join(process.resourcesPath, 'vbcable') : join(appRoot, 'resources', 'vbcable');
+    return join(dir, 'VBCABLE_Setup_x64.exe');
+  }
+  function vbcableInstalled() {
+    if (process.platform !== 'win32') return false;
+    return existsSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'drivers', 'vbaudio_cable64_win10.sys'));
+  }
+  // 以管理员身份打开 VB-Cable 安装程序（会弹出 UAC），由用户点「Install Driver」
+  function installVbCable(): Promise<void> {
+    const exe = vbcableSetup();
+    if (process.platform !== 'win32') return Promise.reject(new Error('只有 Windows 需要安装 VB-Cable'));
+    if (!existsSync(exe)) return Promise.reject(new Error('没有找到 VB-Cable 安装包'));
+    const cmd = `Start-Process -FilePath '${exe.replace(/'/g, "''")}' -Verb RunAs`;
+    return new Promise((resolve, reject) => {
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { windowsHide: true }, (err) => {
+        if (err) reject(new Error('没有打开安装程序（可能在权限提示里点了「否」）'));
+        else resolve();
+      });
+    });
+  }
 
   const refreshUrl = () => {
     const ip = pickIp(saved.ip);
@@ -217,6 +246,7 @@ app.whenReady().then(async () => {
     updateSettings,
     onAudioReport,
     onPlayerFrameReady: () => reroute(),
+    installVbCable,
     ytAccount: async (action) => {
       if (action === 'login') openYtLogin();
       else {

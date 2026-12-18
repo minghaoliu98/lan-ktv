@@ -29,17 +29,64 @@
     "appId": "us.debont.lanktv",
     "electronVersion": "33.4.11",
     "productName": "LAN KTV",
-    "directories": { "output": "release" },
-    "files": [ "dist/**/*", "package.json" ],
-    "extraResources": [ { "from": "resources/bin", "to": "bin", "filter": [ "**/*" ] } ],
-    "win": { "target": [ { "target": "nsis", "arch": [ "x64" ] } ] },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/bin",
+        "to": "bin",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "extraResources": [
+        {
+          "from": "resources/vbcable",
+          "to": "vbcable",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh",
+      "shortcutName": "LAN KTV",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
     "mac": {
-      "target": [ { "target": "dmg", "arch": [ "universal" ] } ],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
       "category": "public.app-category.entertainment",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "用于从虚拟声卡（BlackHole）读取播放声音，实现原唱/伴唱切换。"
       }
-    }
+    },
+    "npmRebuild": false
   }
 }

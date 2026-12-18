@@ -60,8 +60,18 @@ npm run dev            # 构建并启动
 | `npm test` | 运行队列/播放逻辑单元测试 |
 | `npm run rebuild:native` | 为 Electron 重新编译 SQLite（`npm install` 会自动运行） |
 | `npm run dist` | 打安装包（Windows nsis / macOS dmg，输出在 apps/desktop/release） |
+| `npm run dist:win` | 下载 yt-dlp 和 VB-Cable 驱动包后打 Windows 安装包 |
+| `npm run fetch:vbcable` | 下载 VB-Audio 官方 VB-Cable 驱动包到 apps/desktop/resources/vbcable |
 
 打包前先运行 `npm run fetch:ytdlp -- all` 同时下载 Windows 和 macOS 的 yt-dlp。
+
+Windows 安装包（`npm run dist:win`，生成 `apps/desktop/release/LAN KTV Setup 0.1.0.exe`）里带了 VB-Cable 驱动包：
+安装完成时会问要不要装伴唱用的虚拟声卡（已装过则不问，静默安装 `/S` 时也不问），
+以后也可以在电脑「设置 → 伴唱 → 虚拟声卡 VB-Cable → 安装」里装。
+VB-Cable 由 VB-Audio 出品（https://vb-cable.com），是捐赠软件：VB-Audio 允许把驱动包原样随软件分发，
+条件是告诉用户它的出处并让用户可以捐赠（安装提示和设置窗口里都写了）。
+在公司、学校等机构里给别人装时，需要按 VB-Audio 的规定购买授权。
+安装包没有代码签名，第一次运行时 Windows SmartScreen 可能提示「已保护你的电脑」，点「更多信息 → 仍要运行」。
 macOS 的 dmg 必须在 Mac 上打包；安装包没有苹果签名，第一次打开要在 Finder 里右键 App 选「打开」，
 或到「系统设置 → 隐私与安全性」点「仍要打开」。
 

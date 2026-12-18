@@ -31,6 +31,7 @@ export interface ServerDeps {
   onAudioReport: (r: AudioReport) => void;
   onPlayerFrameReady?: () => void;
   ytAccount: (action: 'login' | 'logout') => Promise<void>;
+  installVbCable: () => Promise<void>;
 }
 
 const MOBILE_ROOM = 'mobile';
@@ -214,6 +215,13 @@ export function createServer(deps: ServerDeps) {
     socket.on('ytdlp:update', async (_p: unknown, ack) => {
       if (!adminOnly(socket, ack)) return;
       try { okAck(ack, { ok: true, error: await search.update() }); }
+      catch (e: any) { okAck(ack, { ok: false, error: String(e?.message ?? e) }); }
+    });
+
+    // 以管理员身份打开随程序附带的 VB-Cable 安装程序
+    socket.on('vbcable:install', async (_p: unknown, ack) => {
+      if (!adminOnly(socket, ack)) return;
+      try { await deps.installVbCable(); okAck(ack, { ok: true }); }
       catch (e: any) { okAck(ack, { ok: false, error: String(e?.message ?? e) }); }
     });
 

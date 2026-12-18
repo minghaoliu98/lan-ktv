@@ -10,6 +10,7 @@ interface Settings {
   lowHz: number; highHz: number;
   outputDeviceId: string; outputDevices: { id: string; label: string }[];
   platform: string; adBlock: boolean; ytLoggedIn: boolean;
+  vbcable: { bundled: boolean; installed: boolean };
 }
 interface Ack { ok: boolean; error?: string }
 
@@ -78,11 +79,18 @@ function render() {
   ($('high') as HTMLInputElement).value = String(s.highHz);
   bandLabel();
 
+  $('vb-row').classList.toggle('hidden', !s.vbcable.bundled);
+  $('vb-status').textContent = s.vbcable.installed
+    ? '已安装。VB-Audio 出品的捐赠软件（vb-cable.com），觉得好用可以去官网支持作者。'
+    : '伴唱（消除人声）需要它。VB-Audio 出品的捐赠软件（vb-cable.com），可免费使用；装完需重启电脑。';
+  $('vb-btn').textContent = s.vbcable.installed ? '重新安装' : '安装';
+  $('vb-btn').classList.toggle('red', !s.vbcable.installed);
+
   $('guide').innerHTML = s.platform === 'darwin'
     ? `<p>1. 安装 BlackHole 2ch（免费虚拟声卡），重启 LAN KTV。</p>
        <p>2. 程序会自动把播放器的声音送进 BlackHole，处理后从上面选择的音箱播出。</p>
        <p>3. 若手机遥控页提示"无法送进 BlackHole"，在 系统设置 → 声音 把输出设为 BlackHole 2ch。</p>`
-    : `<p>1. 安装 VB-Cable（VB-Audio Virtual Cable，免费），重启电脑后再打开 LAN KTV。</p>
+    : `<p>1. 点上面「虚拟声卡 VB-Cable」的「安装」（或自己从 vb-cable.com 下载安装），装完重启电脑后再打开 LAN KTV。</p>
        <p>2. 程序会自动把播放器的声音送进 CABLE Input，处理后从上面选择的音箱播出。</p>
        <p>3. 若手机遥控页提示"无法送进 VB-Cable"，在 设置 → 系统 → 声音 → 音量合成器 里把 LAN KTV 的输出设为 CABLE Input。</p>`;
 }
@@ -123,6 +131,10 @@ $('ytdlp').addEventListener('click', async () => {
   const r = await socket.timeout(120000).emitWithAck('ytdlp:update', {}).catch(() => ({ ok: false, error: '超时' }));
   btn.disabled = false; btn.textContent = '更新';
   toast(r.ok ? `yt-dlp：${r.error || '已是最新'}` : `更新失败：${r.error}`);
+});
+$('vb-btn').addEventListener('click', async () => {
+  const r = await socket.timeout(60000).emitWithAck('vbcable:install', {}).catch(() => ({ ok: false, error: '超时' }));
+  toast(r.ok ? '已打开 VB-Cable 安装程序：点「Install Driver」，装完重启电脑' : r.error ?? '打开失败');
 });
 $('output').addEventListener('change', (e) => save({ outputDeviceId: (e.target as HTMLSelectElement).value }));
 $('low').addEventListener('input', bandLabel);
