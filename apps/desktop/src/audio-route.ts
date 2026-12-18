@@ -1,10 +1,10 @@
-import type { BrowserWindow, WebFrameMain } from 'electron';
+import type { WebContents } from 'electron';
 
 /**
- * 把 YouTube iframe 里的 <video> 声音直接送到虚拟声卡（CABLE Input / BlackHole），
+ * 把 YouTube 播放页（<webview>）里 <video> 的声音直接送到虚拟声卡（CABLE Input / BlackHole），
  * 这样不用改系统默认输出，也不会和处理后的声音重复。
  *
- * 浏览器里网页碰不到跨域 iframe，但 Electron 主进程可以在任意 frame 里执行脚本。
+ * Electron 主进程可以在 webview 页面里执行脚本。
  * 失败时返回 ok:false，由上层提示用户手动设置系统/应用输出。
  */
 const SCRIPT = (enable: boolean) => `(async (enable) => {
@@ -37,28 +37,15 @@ const SCRIPT = (enable: boolean) => `(async (enable) => {
   }
 })(${enable ? 'true' : 'false'})`;
 
-function youtubeFrames(win: BrowserWindow): WebFrameMain[] {
-  try {
-    return win.webContents.mainFrame.framesInSubtree.filter((f) => /^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//.test(f.url));
-  } catch {
-    return [];
-  }
-}
-
 export interface RouteResult { ok: boolean; error?: string; label?: string; frames: number }
 
-export async function routeYouTubeAudio(win: BrowserWindow | null, enable: boolean): Promise<RouteResult> {
-  if (!win || win.isDestroyed()) return { ok: false, error: 'no-window', frames: 0 };
-  const frames = youtubeFrames(win);
-  if (!frames.length) return { ok: false, error: 'no-frame', frames: 0 };
-  let last: RouteResult = { ok: false, frames: frames.length };
-  for (const f of frames) {
-    try {
-      const r = (await f.executeJavaScript(SCRIPT(enable), true)) as Partial<RouteResult> | null;
-      last = { ok: false, ...r, frames: frames.length };
-    } catch (e: any) {
-      last = { ok: false, error: String(e?.message ?? e), frames: frames.length };
-    }
+export async function routeYouTubeAudio(guest: WebContents | null, enable: boolean): Promise<RouteResult> {
+  if (!guest || guest.isDestroyed()) return { ok: false, error: 'no-frame', frames: 0 };
+  if (!/^https:\/\/(www|m)\.youtube\.com\//.test(guest.getURL())) return { ok: false, error: 'no-frame', frames: 0 };
+  try {
+    const r = (await guest.mainFrame.executeJavaScript(SCRIPT(enable), true)) as Partial<RouteResult> | null;
+    return { ok: false, ...r, frames: 1 };
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e), frames: 1 };
   }
-  return last;
 }

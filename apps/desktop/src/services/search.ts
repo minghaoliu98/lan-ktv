@@ -93,14 +93,12 @@ export class SearchService {
     return { items: slice, hasMore: !hit.exhausted && need < 200 };
   }
 
-  /** 单个视频：先用 oEmbed（快；401 表示禁止嵌入），失败再用 yt-dlp */
+  /** 单个视频：先用 oEmbed（快），失败（含禁止嵌入的 401）再用 yt-dlp */
   async video(videoId: string): Promise<{ video: Video; embeddable: boolean }> {
     const url = `https://www.youtube.com/watch?v=${videoId}`;
     try {
       const res = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`);
-      if (res.status === 401 || res.status === 403) {
-        return { video: { videoId, title: '（禁止外部播放的视频）', channel: '', duration: null, thumb: thumbUrl(videoId) }, embeddable: false };
-      }
+      // 401/403 = 禁止嵌入：oEmbed 拿不到标题，退回 yt-dlp
       if (res.ok) {
         const j: any = await res.json();
         return { video: { videoId, title: j.title ?? '', channel: j.author_name ?? '', duration: null, thumb: thumbUrl(videoId) }, embeddable: true };

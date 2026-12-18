@@ -31,14 +31,27 @@
   <!-- 浮层：不遮挡底部 25%（字幕区） -->
   <div id="overlay">
     <div id="now" class="pill hidden"></div>
-    <div id="next" class="pill hidden"></div>
+    <!-- 顶部中间的滚动条：下一首 / 谁点的 -->
+    <div id="ticker" class="hidden"><span id="ticker-text"></span></div>
     <div id="corner-qr" class="hidden">
       <img id="small-qr" class="qr" alt="二维码" />
       <span>扫码点歌</span>
     </div>
     <div id="stalled" class="banner hidden">网络连接中断，正在重试…</div>
     <div id="paused" class="banner hidden">已暂停</div>
+    <div id="ad" class="pill hidden">广告中，马上开始…</div>
     <div id="toasts"></div>
+  </div>
+
+  <!-- 挡住 YouTube 页面的鼠标（不让点到 YouTube），同时用来检测鼠标移动 -->
+  <div id="mouse-catcher"></div>
+
+  <!-- 窗口控制：鼠标移动时出现，3 秒不动自动隐藏 -->
+  <div id="winbar" class="hidden">
+    <button id="btn-full" type="button">窗口模式</button>
+    <button id="btn-min" type="button">最小化</button>
+    <button id="btn-settings" type="button">设置</button>
+    <span class="keys">F2 设置 · F11 全屏 · Esc 退出全屏</span>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>

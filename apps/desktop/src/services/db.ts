@@ -38,6 +38,8 @@ export class Db {
     this.db = new Database(file);
     this.db.pragma('journal_mode = WAL');
     this.db.exec(SCHEMA);
+    // 以前因"禁止嵌入"(101/150) 拉黑的视频，现在用完整 YouTube 页面都能放了
+    this.db.exec('DELETE FROM blacklist WHERE error_code IN (101, 150)');
     for (const r of this.db.prepare('SELECT video_id FROM blacklist').all() as Row[]) this.blackSet.add(r.video_id);
   }
 

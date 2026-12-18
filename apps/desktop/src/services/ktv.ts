@@ -19,6 +19,7 @@ export interface PlayerEvent {
   volume?: number;
   muted?: boolean;
   code?: number;
+  message?: string; // YouTube 页面显示的原因（如"此视频不可用"、"需要登录确认年龄"）
 }
 
 const HISTORY_MIN_SEC = 30;
@@ -73,7 +74,7 @@ export class KtvCore extends EventEmitter {
   // ---------------- 队列操作 ----------------
   add(video: Video, requestedBy: string, mode: 'append' | 'next', force = false): AddResult {
     if (!video?.videoId) return { ok: false, error: '无效的视频' };
-    if (video.playable === false) return { ok: false, error: '该视频禁止外部播放' };
+    if (video.playable === false) return { ok: false, error: '该视频无法播放' };
     const dupIdx = this.queue.findIndex((q) => q.videoId === video.videoId);
     if (dupIdx >= 0 && !force) return { ok: false, duplicateAt: dupIdx + 1 };
 
@@ -195,6 +196,8 @@ export class KtvCore extends EventEmitter {
       if (EMBED_ERRORS.has(code)) {
         this.store.blacklist(cur.videoId, code);
         this.emit('toast', `《${cur.title}》无法在外部播放，已跳过`);
+      } else if (e.message) {
+        this.emit('toast', `《${cur.title}》无法播放：${String(e.message).slice(0, 60)}，已跳过`);
       } else if (code === 100) {
         this.emit('toast', `《${cur.title}》视频不存在或已删除，已跳过`);
       } else {

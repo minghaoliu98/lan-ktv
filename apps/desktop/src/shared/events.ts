@@ -16,6 +16,7 @@ export const EV = {
   SETTINGS_GET: 'settings:get',
   SETTINGS_UPDATE: 'settings:update',
   FAV_TOGGLE: 'fav:toggle',
+  YT_ACCOUNT: 'yt:account',
 
   // 服务器 ↔ 播放器窗口
   PLAYER_LOAD: 'player:load',

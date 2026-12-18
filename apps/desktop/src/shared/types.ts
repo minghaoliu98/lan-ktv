@@ -6,7 +6,7 @@ export interface Video {
   channel: string;
   duration: number | null; // 秒
   thumb: string;
-  playable?: boolean; // false = 在黑名单（禁止嵌入）
+  playable?: boolean; // false = 在黑名单（无法播放）
 }
 
 export interface QueueItem extends Video {
@@ -57,6 +57,8 @@ export interface SettingsView {
   outputDeviceId: string;
   outputDevices: { id: string; label: string }[];
   platform: string;
+  adBlock: boolean;      // 屏蔽 YouTube 广告
+  ytLoggedIn: boolean;   // 播放器已登录 YouTube 账号
 }
 
 export type PlayerCmd = 'play' | 'pause' | 'toggle' | 'skip' | 'restart' | 'volume' | 'mute';

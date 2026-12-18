@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, screen, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, type WebContents } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { Db } from './services/db';
@@ -13,7 +13,11 @@ import type { SettingsView } from './shared/types';
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 
-if (!app.requestSingleInstanceLock()) app.quit();
+if (!app.requestSingleInstanceLock()) {
+  // 已经有一个在运行（或上一个还没完全退出）：把那个窗口调到前面，自己退出
+  console.log('LAN KTV 已经在运行，已切换到正在运行的窗口。如果刚关掉旧窗口，请等几秒再启动。');
+  app.quit();
+}
 
 interface Saved {
   ktvKeyword: boolean;
@@ -25,6 +29,18 @@ interface Saved {
   lowHz: number;
   highHz: number;
   outputDeviceId: string;
+  adBlock: boolean;
+  fullscreen: boolean;
+}
+
+// YouTube 播放页和登录窗口共用的持久会话：登录一次，以后启动都还在
+const YT_PARTITION = 'persist:youtube';
+// 用普通 Chrome 的标识，否则 Google 登录会提示"此浏览器或应用可能不安全"
+function chromeUserAgent(): string {
+  const major = process.versions.chrome.split('.')[0];
+  const os = process.platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10_15_7'
+    : process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : 'X11; Linux x86_64';
+  return `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 }
 
 const DEFAULTS: Saved = {
@@ -37,10 +53,15 @@ const DEFAULTS: Saved = {
   lowHz: 200,
   highHz: 5000,
   outputDeviceId: '',
+  adBlock: false,
+  fullscreen: true,
 };
 
 let playerWin: BrowserWindow | null = null;
 let audioWin: BrowserWindow | null = null;
+let loginWin: BrowserWindow | null = null;
+let settingsWin: BrowserWindow | null = null;
+let ytGuest: WebContents | null = null; // 播放器里 <webview> 的 YouTube 页面
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
@@ -49,6 +70,27 @@ app.whenReady().then(async () => {
   const allowed = new Set(['media', 'speaker-selection', 'fullscreen', 'autoplay']);
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.has(perm)));
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed.has(perm));
+
+  const ytSession = session.fromPartition(YT_PARTITION);
+  ytSession.setUserAgent(chromeUserAgent());
+  ytSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.has(perm)));
+  ytSession.setPermissionCheckHandler((_wc, perm) => allowed.has(perm));
+
+  // 是否已登录 YouTube：看会话里有没有登录 cookie
+  let ytLoggedIn = false;
+  const refreshLogin = async () => {
+    const cookies = await ytSession.cookies.get({ domain: 'youtube.com' }).catch(() => []);
+    const now = cookies.some((c) => c.name === 'SAPISID' || c.name === '__Secure-3PAPISID' || c.name === 'LOGIN_INFO');
+    if (now !== ytLoggedIn) {
+      ytLoggedIn = now;
+      try { srv.io.emit('settings'); } catch { /* 服务器还没创建 */ }
+    }
+  };
+  let cookieTimer: NodeJS.Timeout | null = null;
+  ytSession.cookies.on('changed', () => {
+    if (cookieTimer) clearTimeout(cookieTimer);
+    cookieTimer = setTimeout(refreshLogin, 500);
+  });
 
   const db = new Db(join(app.getPath('userData'), 'ktv.sqlite'));
   const saved: Saved = { ...DEFAULTS, ...db.getSetting<Partial<Saved>>('app', {}) };
@@ -79,6 +121,8 @@ app.whenReady().then(async () => {
     outputDeviceId: saved.outputDeviceId,
     outputDevices: lastReport?.outputs ?? [],
     platform: process.platform,
+    adBlock: saved.adBlock,
+    ytLoggedIn,
   });
 
   const refreshUrl = () => {
@@ -104,7 +148,7 @@ app.whenReady().then(async () => {
     routeTimer = setTimeout(async () => {
       const r = lastReport;
       const enable = !!r?.available;
-      const res = await routeYouTubeAudio(playerWin, enable);
+      const res = await routeYouTubeAudio(ytGuest, enable);
       const routed = enable && (res.ok || !!r?.defaultIsVirtual);
       let message: string | null = null;
       if (!r) message = '音频处理未启动';
@@ -154,6 +198,11 @@ app.whenReady().then(async () => {
       saved.lowHz = lo; saved.highHz = hi;
     }
     if (typeof p.outputDeviceId === 'string') saved.outputDeviceId = p.outputDeviceId;
+    if (typeof p.adBlock === 'boolean') {
+      saved.adBlock = p.adBlock;
+      // 正在放的这首立刻生效"跳过广告"；删除广告数据要从下一首开始
+      if (ytGuest && !ytGuest.isDestroyed()) ytGuest.send('ktv:yt-config', { adBlock: saved.adBlock });
+    }
     save();
     refreshUrl();
     srv.sendAudioConfig(audioConfig());
@@ -168,7 +217,71 @@ app.whenReady().then(async () => {
     updateSettings,
     onAudioReport,
     onPlayerFrameReady: () => reroute(),
+    ytAccount: async (action) => {
+      if (action === 'login') openYtLogin();
+      else {
+        await ytSession.clearStorageData();
+        await refreshLogin();
+        srv.toast('已退出 YouTube 账号');
+      }
+    },
   });
+
+  // ---------- YouTube 登录窗口（在电脑上用键盘鼠标登录） ----------
+  function openYtLogin() {
+    if (loginWin && !loginWin.isDestroyed()) { loginWin.show(); loginWin.focus(); return; }
+    const d = targetDisplay().workArea;
+    const w = Math.min(520, d.width), h = Math.min(760, d.height);
+    loginWin = new BrowserWindow({
+      title: '登录 YouTube',
+      width: w, height: h,
+      x: d.x + Math.round((d.width - w) / 2), y: d.y + Math.round((d.height - h) / 2),
+      alwaysOnTop: true,
+      autoHideMenuBar: true,
+      webPreferences: { partition: YT_PARTITION, contextIsolation: true, sandbox: true },
+    });
+    loginWin.setAlwaysOnTop(true, 'screen-saver');
+    // 登录过程中的弹窗都在本窗口里打开
+    loginWin.webContents.setWindowOpenHandler(({ url }) => { loginWin?.loadURL(url); return { action: 'deny' }; });
+    loginWin.webContents.on('did-navigate', async (_e, url) => {
+      if (!/^https:\/\/www\.youtube\.com\//.test(url)) return;
+      await refreshLogin();
+      if (ytLoggedIn) {
+        srv.toast('YouTube 已登录');
+        loginWin?.close();
+      }
+    });
+    loginWin.on('closed', () => { loginWin = null; refreshLogin(); });
+    const next = 'https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=%2F';
+    loginWin.loadURL(`https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=${encodeURIComponent(next)}`);
+  }
+
+  // ---------- 电脑上的设置窗口 ----------
+  function openSettings() {
+    if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.show(); settingsWin.focus(); return; }
+    const d = targetDisplay().workArea;
+    const w = Math.min(560, d.width), h = Math.min(820, d.height - 40);
+    settingsWin = new BrowserWindow({
+      title: 'LAN KTV 设置',
+      width: w, height: h, minWidth: 420, minHeight: 400,
+      x: d.x + Math.round((d.width - w) / 2), y: d.y + Math.round((d.height - h) / 2),
+      backgroundColor: '#14101a',
+      // 播放器全屏时也要浮在上面
+      alwaysOnTop: !!playerWin?.isFullScreen(),
+      autoHideMenuBar: true,
+      webPreferences: { contextIsolation: true, sandbox: true },
+    });
+    settingsWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    settingsWin.on('closed', () => { settingsWin = null; });
+    settingsWin.loadURL(`${base}/settings/?token=${token}`);
+  }
+
+  // YouTube 页面预加载脚本启动时同步读取配置（只回答播放器里的 webview）
+  ipcMain.on('ktv:yt-config', (e) => {
+    const fromPlayer = !!playerWin && e.sender.hostWebContents === playerWin.webContents;
+    e.returnValue = fromPlayer ? { adBlock: saved.adBlock } : {};
+  });
+  refreshLogin();
 
   try {
     port = await listenWithFallback(srv.server, portRange(saved.port));
@@ -185,12 +298,37 @@ app.whenReady().then(async () => {
     return all.find((d) => d.id === saved.displayId) ?? screen.getPrimaryDisplay();
   }
 
+  // 窗口模式：目标屏幕工作区的 70%，16:9，居中
+  function windowedBounds() {
+    const a = targetDisplay().workArea;
+    let w = Math.round(a.width * 0.7), h = Math.round(w * 9 / 16);
+    if (h > a.height * 0.85) { h = Math.round(a.height * 0.85); w = Math.round(h * 16 / 9); }
+    return { x: a.x + Math.round((a.width - w) / 2), y: a.y + Math.round((a.height - h) / 2), width: w, height: h };
+  }
+
+  function setFullscreen(on: boolean) {
+    if (!playerWin) return;
+    saved.fullscreen = on;
+    save();
+    if (on) {
+      if (playerWin.isMinimized()) playerWin.restore();
+      playerWin.setBounds(targetDisplay().bounds);
+      playerWin.setFullScreen(true);
+    } else if (playerWin.isFullScreen()) {
+      playerWin.setFullScreen(false); // 退出后在 leave-full-screen 里设置窗口大小
+    } else {
+      playerWin.setBounds(windowedBounds());
+    }
+  }
+
   function placePlayer() {
     if (!playerWin) return;
-    const d = targetDisplay();
-    playerWin.setFullScreen(false);
-    playerWin.setBounds(d.bounds);
-    playerWin.setFullScreen(true);
+    if (saved.fullscreen) {
+      playerWin.setFullScreen(false);
+      setFullscreen(true);
+    } else {
+      setFullscreen(false);
+    }
   }
 
   const base = `http://127.0.0.1:${port}`;
@@ -198,19 +336,60 @@ app.whenReady().then(async () => {
   playerWin = new BrowserWindow({
     title: 'LAN KTV',
     backgroundColor: '#000000',
-    ...targetDisplay().bounds,
-    fullscreen: true,
+    ...(saved.fullscreen ? targetDisplay().bounds : windowedBounds()),
+    fullscreen: saved.fullscreen,
+    minWidth: 480,
+    minHeight: 270,
     autoHideMenuBar: true,
-    webPreferences: { backgroundThrottling: false, contextIsolation: true, sandbox: true },
+    webPreferences: {
+      backgroundThrottling: false, contextIsolation: true, sandbox: true, webviewTag: true,
+      preload: join(__dirname, 'player-preload.js'),
+    },
+  });
+  // 播放器页面里只允许一个 YouTube <webview>，并强制加上我们的预加载脚本和安全设置
+  playerWin.webContents.on('will-attach-webview', (e, wp, params) => {
+    if (params.partition !== YT_PARTITION) { e.preventDefault(); return; }
+    delete (wp as any).preloadURL;
+    wp.preload = join(__dirname, 'yt-preload.js');
+    wp.contextIsolation = true;
+    wp.sandbox = true;
+    wp.nodeIntegration = false;
+    wp.backgroundThrottling = false;
+  });
+  playerWin.webContents.on('did-attach-webview', (_e, wc) => {
+    ytGuest = wc;
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    // 只停留在 YouTube / Google 登录相关页面
+    wc.on('will-navigate', (ev, url) => {
+      if (!/^https:\/\/([a-z0-9-]+\.)*(youtube\.com|google\.com)\//.test(url) && url !== 'about:blank') ev.preventDefault();
+    });
+    // YouTube 页面加载完成后重新路由音频
+    wc.on('did-finish-load', () => reroute());
+    wc.on('destroyed', () => { if (ytGuest === wc) ytGuest = null; });
   });
   playerWin.webContents.on('before-input-event', (_e, input) => {
     if (input.type !== 'keyDown') return;
-    if (input.key === 'F11') playerWin?.setFullScreen(!playerWin.isFullScreen());
-    if (input.key === 'Escape') playerWin?.setFullScreen(false);
+    if (input.key === 'F11') setFullscreen(!playerWin?.isFullScreen());
+    if (input.key === 'Escape' && playerWin?.isFullScreen()) setFullscreen(false);
     if (input.key === 'F12') playerWin?.webContents.toggleDevTools();
+    if (input.key === 'F2') openSettings();
   });
-  // YouTube iframe 加载完成后重新路由音频
-  playerWin.webContents.on('did-frame-finish-load', (_e, isMain) => { if (!isMain) reroute(); });
+  // 告诉播放器页面当前是否全屏（切换按钮的文字）
+  const sendWinState = () => playerWin?.webContents.send('ktv:win-state', { fullscreen: !!playerWin?.isFullScreen() });
+  playerWin.on('enter-full-screen', () => { saved.fullscreen = true; save(); sendWinState(); });
+  playerWin.on('leave-full-screen', () => {
+    saved.fullscreen = false;
+    save();
+    playerWin?.setBounds(windowedBounds());
+    sendWinState();
+  });
+  playerWin.webContents.on('did-finish-load', sendWinState);
+  ipcMain.on('ktv:win', (e, cmd: string) => {
+    if (!playerWin || e.sender !== playerWin.webContents) return;
+    if (cmd === 'minimize') playerWin.minimize();
+    if (cmd === 'settings') openSettings();
+    if (cmd === 'fullscreen') setFullscreen(!playerWin.isFullScreen());
+  });
   playerWin.on('closed', () => { playerWin = null; app.quit(); });
   playerWin.loadURL(`${base}/player/?token=${token}`);
 

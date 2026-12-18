@@ -1,13 +1,19 @@
-// 播放器窗口：YouTube IFrame Player + 浮层。只听服务器指令，状态回报给服务器。
+// 播放器窗口：<webview> 里打开完整的 YouTube 播放页 + 浮层。只听服务器指令，状态回报给服务器。
+// webview 里的预加载脚本（src/yt-preload.ts）负责操作 <video>，通过 ipc-message 回报状态。
 export {};
 
 declare const io: any;
-declare global { interface Window { YT: any; onYouTubeIframeAPIReady: () => void } }
 
 interface Item { queueId: string; videoId: string; title: string; channel: string; requestedBy: string; duration: number | null }
 interface State {
   nowPlaying: Item | null; queue: Item[]; showQr: boolean; url: string;
   player: { status: string; volume: number; muted: boolean };
+}
+type GuestState = 'loading' | 'ad' | 'playing' | 'paused' | 'buffering' | 'ended';
+interface GuestMsg {
+  type: 'hello' | 'state' | 'ended' | 'error' | 'retry';
+  videoId: string | null;
+  state?: GuestState; position?: number; duration?: number; volume?: number; muted?: boolean; message?: string;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -16,13 +22,17 @@ const show = (id: string, on: boolean) => $(id).classList.toggle('hidden', !on);
 const token = new URLSearchParams(location.search).get('token') ?? '';
 const socket = io({ auth: { role: 'player', token } });
 
-let yt: any = null;
-let ytReady: Promise<void> | null = null;
+const YT_PARTITION = 'persist:youtube';
+
+let view: any = null; // Electron <webview>
 let currentId: string | null = null;
 let current: Item | null = null;
 let state: State | null = null;
-let ytState = -1;
+let guest: GuestState = 'loading';
+let position = 0;
+let duration = 0;
 let volume = 80;
+let muted = false;
 let bufferingSince = 0;
 let stalled = false;
 let nowShownFor: string | null = null;
@@ -30,48 +40,74 @@ let endedSent: string | null = null;
 let transitionTimer: number | null = null;
 let lastQrUrl = '';
 
-// ---------------- YouTube API ----------------
-function loadApi(): Promise<void> {
-  if (ytReady) return ytReady;
-  ytReady = new Promise((resolve) => {
-    window.onYouTubeIframeAPIReady = () => resolve();
-    const s = document.createElement('script');
-    s.src = 'https://www.youtube.com/iframe_api';
-    document.head.appendChild(s);
+// ---------------- webview ----------------
+function ensureView() {
+  if (view) return view;
+  view = document.createElement('webview');
+  view.id = 'yt';
+  view.setAttribute('partition', YT_PARTITION);
+  view.setAttribute('src', 'about:blank');
+  view.addEventListener('ipc-message', (e: any) => { if (e.channel === 'yt') onGuest(e.args[0] as GuestMsg); });
+  // 页面本身打不开（断网等）
+  view.addEventListener('did-fail-load', (e: any) => {
+    if (!e.isMainFrame || e.errorCode === -3 || !currentId) return; // -3 = 被新的加载取消
+    bufferingSince = bufferingSince || Date.now();
+    guest = 'buffering';
+    report();
   });
-  return ytReady;
+  $('yt-holder').appendChild(view);
+  return view;
 }
 
-async function ensurePlayer(videoId: string): Promise<boolean> {
-  await loadApi();
-  if (yt) return false;
-  // 自己创建 iframe，才能加 allow="speaker-selection"（供音频路由到虚拟声卡）
-  const iframe = document.createElement('iframe');
-  iframe.id = 'yt';
-  iframe.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture; microphone; speaker-selection';
-  const params = new URLSearchParams({
-    enablejsapi: '1', autoplay: '1', controls: '0', rel: '0', playsinline: '1',
-    iv_load_policy: '3', fs: '0', disablekb: '1', origin: location.origin,
-  });
-  iframe.src = `https://www.youtube.com/embed/${videoId}?${params}`;
-  $('yt-holder').appendChild(iframe);
-  await new Promise<void>((resolve) => {
-    yt = new window.YT.Player(iframe, {
-      events: {
-        onReady: () => { yt.setVolume(volume); yt.playVideo(); resolve(); },
-        onStateChange: (e: any) => onYtState(e.data),
-        onError: (e: any) => onYtError(e.data),
-      },
-    });
-  });
-  return true;
+function send(cmd: string, extra: Record<string, unknown> = {}) {
+  try { view?.send('yt:cmd', { cmd, ...extra }); } catch { /* 页面还没就绪 */ }
+}
+
+function onGuest(m: GuestMsg) {
+  if (!m || !currentId || m.videoId !== currentId) return;
+  if (m.type === 'hello') { send('init', { volume, muted }); return; }
+  if (m.type === 'ended') {
+    if (endedSent !== currentId) {
+      endedSent = currentId;
+      socket.emit('player:event', { type: 'ended', videoId: currentId });
+    }
+    return;
+  }
+  if (m.type === 'retry') {
+    toast(`播放中断（${m.message ?? ''}），正在从 ${fmt(m.position ?? 0)} 处重新加载…`);
+    socket.emit('player:event', { type: 'log', videoId: currentId, message: `retry at ${m.position}s: ${m.message}` });
+    guest = 'buffering';
+    return;
+  }
+  if (m.type === 'error') {
+    socket.emit('player:event', { type: 'error', code: 0, message: m.message ?? '', videoId: currentId });
+    return;
+  }
+  // state
+  const prev = guest;
+  guest = m.state ?? 'loading';
+  if (guest !== 'ad') { position = m.position ?? position; duration = m.duration ?? duration; }
+  if (typeof m.volume === 'number') volume = m.volume;
+  if (typeof m.muted === 'boolean') muted = m.muted;
+
+  if (guest === 'buffering') { if (!bufferingSince) bufferingSince = Date.now(); }
+  else { bufferingSince = 0; if (stalled) { stalled = false; show('stalled', false); } }
+
+  if (guest === 'playing' && prev !== 'playing' && current && nowShownFor !== current.videoId) {
+    nowShownFor = current.videoId;
+    $('now').textContent = `♪ ${current.title}${current.requestedBy ? ' — ' + current.requestedBy : ''}`;
+    show('now', true);
+    setTimeout(() => show('now', false), 5000);
+  }
+  report();
+  renderOverlay();
 }
 
 // ---------------- 播放控制 ----------------
 async function load(item: Item, transition: boolean) {
   if (transitionTimer) { clearTimeout(transitionTimer); transitionTimer = null; }
   // 断线重连时服务器会重发当前歌：同一首正在放就不要重头开始
-  if (!transition && item.videoId === currentId && (ytState === 1 || ytState === 2 || ytState === 3)) {
+  if (!transition && item.videoId === currentId && ['playing', 'paused', 'buffering', 'ad'].includes(guest)) {
     current = item;
     return;
   }
@@ -87,72 +123,50 @@ async function load(item: Item, transition: boolean) {
   }
 }
 
-async function start(item: Item) {
+function start(item: Item) {
   show('transition', false);
   currentId = item.videoId;
   endedSent = null;
   nowShownFor = null;
   stalled = false;
-  const created = await ensurePlayer(item.videoId);
-  if (!created) yt.loadVideoById(item.videoId);
+  guest = 'loading';
+  position = 0;
+  duration = item.duration ?? 0;
+  ensureView().setAttribute('src', `https://www.youtube.com/watch?v=${encodeURIComponent(item.videoId)}`);
+}
+
+function fmt(sec: number) {
+  const s = Math.max(0, Math.round(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function goIdle() {
   if (transitionTimer) { clearTimeout(transitionTimer); transitionTimer = null; }
   currentId = null;
   current = null;
-  try { yt?.stopVideo(); } catch { /* ignore */ }
+  guest = 'loading';
+  view?.setAttribute('src', 'about:blank');
   show('transition', false);
   show('idle', true);
   renderOverlay();
 }
 
-function onYtState(s: number) {
-  ytState = s;
-  if (s === 3) { if (!bufferingSince) bufferingSince = Date.now(); }
-  else { bufferingSince = 0; if (stalled) { stalled = false; show('stalled', false); } }
-
-  if (s === 1 && current && nowShownFor !== current.videoId) {
-    nowShownFor = current.videoId;
-    const el = $('now');
-    el.textContent = `♪ ${current.title}${current.requestedBy ? ' — ' + current.requestedBy : ''}`;
-    show('now', true);
-    setTimeout(() => show('now', false), 5000);
-  }
-  if (s === 0 && currentId && endedSent !== currentId) {
-    endedSent = currentId;
-    socket.emit('player:event', { type: 'ended', videoId: currentId });
-  }
-  report();
-  renderOverlay();
-}
-
-function onYtError(code: number) {
-  if (!currentId) return;
-  socket.emit('player:event', { type: 'error', code: Number(code), videoId: currentId });
-}
-
 function statusName(): string {
   if (!currentId) return 'idle';
   if (stalled) return 'stalled';
-  switch (ytState) {
-    case 1: return 'playing';
-    case 2: return 'paused';
-    case 3: return 'buffering';
-    default: return 'loading';
+  switch (guest) {
+    case 'playing': return 'playing';
+    case 'paused': return 'paused';
+    case 'buffering': return 'buffering';
+    default: return 'loading'; // 广告期间也算"加载中"
   }
 }
 
 function report() {
-  if (!currentId || !yt?.getCurrentTime) return;
+  if (!currentId) return;
   socket.emit('player:event', {
-    type: 'status',
-    videoId: currentId,
-    status: statusName(),
-    position: Math.round(yt.getCurrentTime() || 0),
-    duration: Math.round(yt.getDuration() || 0),
-    volume: yt.getVolume?.() ?? volume,
-    muted: yt.isMuted?.() ?? false,
+    type: 'status', videoId: currentId, status: statusName(),
+    position, duration, volume, muted,
   });
 }
 
@@ -178,22 +192,52 @@ function renderOverlay() {
   });
   show('resume-hint', state.player.status === 'resume' && !currentId);
   show('corner-qr', !!currentId && state.showQr);
-  show('paused', !!currentId && ytState === 2);
+  show('paused', !!currentId && guest === 'paused');
+  show('ad', !!currentId && guest === 'ad');
 
   // 结尾前 15 秒预告下一首
   const next = state.queue[0];
-  let nearEnd = false;
-  if (currentId && yt?.getDuration) {
-    const d = yt.getDuration() || 0;
-    const t = yt.getCurrentTime() || 0;
-    nearEnd = d > 20 && d - t <= 15;
+  // 顶部中间滚动显示下一首和点歌人；"刚开始播放"的提示显示时先让开
+  const nearEnd = !!currentId && guest !== 'ad' && duration > 20 && duration - position <= 15;
+  const showTicker = !!currentId && !!next && $('now').classList.contains('hidden') && $('transition').classList.contains('hidden');
+  show('ticker', showTicker);
+  $('ticker').classList.toggle('soon', showTicker && nearEnd);
+  if (showTicker) setTicker(next, state.queue.length - 1, nearEnd);
+}
+
+let tickerKey = '';
+function setTicker(next: Item, more: number, soon: boolean) {
+  const key = JSON.stringify([next.queueId, next.title, next.requestedBy, more, soon]);
+  if (key === tickerKey) return; // 内容没变就不打断正在滚动的动画
+  tickerKey = key;
+  const el = $('ticker-text');
+  el.innerHTML = '';
+  const label = document.createElement('b');
+  label.textContent = soon ? '马上就是' : '下一首';
+  el.appendChild(label);
+  el.appendChild(document.createTextNode(next.title));
+  if (next.requestedBy) {
+    const by = document.createElement('span');
+    by.className = 'by';
+    by.textContent = `· ${next.requestedBy} 点的`;
+    el.appendChild(by);
   }
-  if (next && nearEnd) {
-    $('next').textContent = `下一首：${next.title}${next.requestedBy ? ' — ' + next.requestedBy : ''}`;
-    show('next', true);
-  } else {
-    show('next', false);
+  if (more > 0) {
+    const m = document.createElement('span');
+    m.className = 'more';
+    m.textContent = `之后还有 ${more} 首`;
+    el.appendChild(m);
   }
+  // 从右边进、左边出，速度固定（约 12% 屏宽/秒），文字长短不影响速度
+  const boxW = $('ticker').clientWidth || window.innerWidth * 0.46;
+  const textW = el.scrollWidth;
+  const speed = window.innerWidth * 0.12;
+  el.style.setProperty('--from', `${boxW}px`);
+  el.style.setProperty('--to', `${-textW}px`);
+  el.style.setProperty('--dur', `${((boxW + textW) / speed).toFixed(1)}s`);
+  el.style.animation = 'none';
+  void el.offsetWidth; // 重新开始动画
+  el.style.animation = '';
 }
 
 function toast(text: string) {
@@ -206,7 +250,7 @@ function toast(text: string) {
 
 // ---------------- 定时任务 ----------------
 setInterval(() => {
-  if (currentId && ytState === 3 && bufferingSince && Date.now() - bufferingSince > 15_000 && !stalled) {
+  if (currentId && guest === 'buffering' && bufferingSince && Date.now() - bufferingSince > 15_000 && !stalled) {
     stalled = true;
     show('stalled', true);
   }
@@ -216,21 +260,50 @@ setInterval(() => {
 
 // ---------------- 服务器消息 ----------------
 socket.on('connect', () => socket.emit('player:event', { type: 'ready' }));
-socket.on('state', (s: State) => { state = s; volume = s.player.volume; renderOverlay(); });
+socket.on('state', (s: State) => {
+  state = s;
+  if (!currentId) { volume = s.player.volume; muted = s.player.muted; }
+  renderOverlay();
+});
 socket.on('toast', (t: { text: string }) => toast(t.text));
 socket.on('player:load', (p: { item: Item; transition: boolean }) => load(p.item, p.transition));
 socket.on('player:do', (p: { cmd: string; value?: number }) => {
   if (p.cmd === 'idle') return goIdle();
-  if (!yt) return;
+  if (!currentId) return;
   switch (p.cmd) {
-    case 'play': yt.playVideo(); break;
-    case 'pause': yt.pauseVideo(); break;
-    case 'restart': yt.seekTo(0, true); yt.playVideo(); break;
-    case 'volume': volume = Number(p.value) || 0; yt.setVolume(volume); if (yt.isMuted()) yt.unMute(); break;
-    case 'mute': if (yt.isMuted()) yt.unMute(); else yt.mute(); break;
+    case 'play': send('play'); break;
+    case 'pause': send('pause'); break;
+    case 'restart': send('restart'); break;
+    case 'volume': volume = Number(p.value) || 0; muted = false; send('volume', { value: volume }); break;
+    case 'mute': muted = !muted; send('mute'); break;
   }
   setTimeout(report, 200);
 });
 
+// ---------------- 窗口控制 ----------------
+declare global {
+  interface Window {
+    ktvWin?: { toggleFullscreen(): void; minimize(): void; openSettings(): void; onState(cb: (s: { fullscreen: boolean }) => void): void };
+  }
+}
+let hideBarTimer: number | null = null;
+function pokeWinbar() {
+  show('winbar', true);
+  document.body.classList.add('pointer');
+  if (hideBarTimer) clearTimeout(hideBarTimer);
+  hideBarTimer = window.setTimeout(() => {
+    if ($('winbar').matches(':hover')) return pokeWinbar();
+    show('winbar', false);
+    document.body.classList.remove('pointer');
+  }, 3000);
+}
+if (window.ktvWin) {
+  document.addEventListener('mousemove', pokeWinbar);
+  $('btn-full').addEventListener('click', () => window.ktvWin?.toggleFullscreen());
+  $('btn-min').addEventListener('click', () => window.ktvWin?.minimize());
+  $('btn-settings').addEventListener('click', () => window.ktvWin?.openSettings());
+  window.ktvWin.onState((s) => { $('btn-full').textContent = s.fullscreen ? '窗口模式' : '全屏'; });
+}
+
+ensureView();
 show('idle', true);
-loadApi();

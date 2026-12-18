@@ -1,7 +1,7 @@
 import { reactive } from 'vue';
 import { io } from 'socket.io-client';
 import { EV } from '@shared/events';
-import type { AddResult, AudioMode, KtvState, PlayerCmd, SettingsView, Video } from '@shared/types';
+import type { AddResult, AudioMode, KtvState, PlayerCmd, Video } from '@shared/types';
 
 // ---------- 本地存储（隐私模式下可能不可用，失败时退回内存） ----------
 const mem = new Map<string, string>();
@@ -107,14 +107,6 @@ export async function setAudioMode(mode: AudioMode) {
 }
 export const setShowQr = (visible: boolean) => call(EV.UI_QR, { visible });
 export const toggleFav = (video: Video) => call<{ ok: boolean; favorite: boolean }>(EV.FAV_TOGGLE, { video });
-export const getSettings = () => call<SettingsView>(EV.SETTINGS_GET);
-export async function updateSettings(p: Partial<SettingsView>) {
-  const r = await call(EV.SETTINGS_UPDATE, p);
-  if (!r.ok) toast(r.error ?? '保存失败');
-  if (p.pin) local.set('ktv.pin', p.pin);
-  return r.ok as boolean;
-}
-export const updateYtDlp = () => call<{ ok: boolean; error?: string }>('ytdlp:update');
 
 // ---------- HTTP ----------
 export async function getJson<T>(url: string): Promise<T> {

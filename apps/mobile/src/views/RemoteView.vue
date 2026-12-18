@@ -90,7 +90,7 @@ function toggleKaraoke() {
 .pad { display: flex; align-items: center; justify-content: center; gap: 28px; margin: 24px 0; }
 .big { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: var(--fg2); }
 .big svg { width: 36px; height: 36px; fill: var(--fg); }
-.big.main { width: 84px; height: 84px; border-radius: 50%; background: var(--accent); }
+.big.main { width: 84px; height: 84px; border-radius: 50%; background: var(--accent); justify-content: center; gap: 0; padding: 0; flex-shrink: 0; }
 .big.main svg { width: 48px; height: 48px; fill: #fff; }
 .big:disabled { opacity: .35; }
 .slider { flex: 1; accent-color: var(--accent); height: 44px; }

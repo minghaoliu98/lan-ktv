@@ -30,6 +30,7 @@ export interface ServerDeps {
   updateSettings: (patch: Partial<SettingsView>) => Promise<void> | void;
   onAudioReport: (r: AudioReport) => void;
   onPlayerFrameReady?: () => void;
+  ytAccount: (action: 'login' | 'logout') => Promise<void>;
 }
 
 const MOBILE_ROOM = 'mobile';
@@ -46,6 +47,7 @@ export function createServer(deps: ServerDeps) {
   const localOnly: express.RequestHandler = (req, res, next) =>
     isLoopback(req.socket.remoteAddress) ? next() : res.status(403).send('forbidden');
   app.use('/player', localOnly, express.static(`${deps.rendererDir}/player`));
+  app.use('/settings', localOnly, express.static(`${deps.rendererDir}/settings`));
   app.use('/audio', localOnly, (_req, res, next) => {
     // AudioWorklet 模块需要允许跨源加载
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -74,8 +76,8 @@ export function createServer(deps: ServerDeps) {
   app.get('/api/video/:id', wrap(async (req, res) => {
     const id = parseYouTubeId(`youtu.be/${req.params.id}`);
     if (!id) return res.status(400).json({ error: '无效的 videoId' });
-    const { video, embeddable } = await search.video(id);
-    if (!embeddable) db.blacklist(id, 150);
+    // 播放器打开的是完整 YouTube 页面，禁止嵌入的视频也能放，不再拉黑
+    const { video } = await search.video(id);
     res.json(db.mark(video));
   }));
 
@@ -92,8 +94,15 @@ export function createServer(deps: ServerDeps) {
   app.get('/api/top', (_req, res) => { res.json(db.top()); });
 
   // ---------- 手机端 SPA ----------
-  app.use(express.static(deps.mobileDir, { index: 'index.html', maxAge: '1h' }));
-  app.get(/^\/(?!api|socket\.io|player|audio|qr\.svg).*/, (_req, res) => res.sendFile(`${deps.mobileDir}/index.html`));
+  // index.html 不缓存（每次都拿到最新的资源文件名）；带哈希的 assets 可以长期缓存
+  const noCacheHtml = (res: express.Response, file: string) => {
+    if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+  };
+  app.use(express.static(deps.mobileDir, { index: 'index.html', maxAge: '1h', setHeaders: noCacheHtml }));
+  app.get(/^\/(?!api|socket\.io|player|settings|audio|qr\.svg).*/, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(`${deps.mobileDir}/index.html`);
+  });
 
   // ---------- Socket.IO ----------
   const server = http.createServer(app);
@@ -107,6 +116,12 @@ export function createServer(deps: ServerDeps) {
     return false;
   };
   const okAck = (ack: unknown, a: Ack | AddResult) => { if (typeof ack === 'function') ack(a); };
+  // 电脑相关设置只能在电脑上的设置窗口里改
+  const adminOnly = (s: Socket, ack?: (a: any) => void): boolean => {
+    if (s.data.admin === true) return true;
+    ack?.({ ok: false, error: '这项设置请在电脑上修改：在播放画面上动一下鼠标，点「设置」' });
+    return false;
+  };
 
   io.on('connection', (socket) => {
     const auth = socket.handshake.auth ?? {};
@@ -116,7 +131,10 @@ export function createServer(deps: ServerDeps) {
     if (auth.role === 'player' && auth.token === deps.internalToken && local) {
       socket.join(PLAYER_ROOM);
       socket.emit(EV.STATE, core.state());
-      socket.on(EV.PLAYER_EVENT, (e: PlayerEvent) => {
+      socket.on(EV.PLAYER_EVENT, (e: PlayerEvent | { type: 'log'; videoId?: string; message?: string }) => {
+        // 除了频繁的状态更新，其余播放器事件都打印出来，方便排查"播到一半停了"之类的问题
+        if (e?.type !== 'status') console.log(`[player] ${new Date().toLocaleTimeString()} ${JSON.stringify(e)}`);
+        if (e?.type === 'log') return;
         if (e?.type === 'ready') deps.onPlayerFrameReady?.();
         core.onPlayerEvent(e);
       });
@@ -129,11 +147,12 @@ export function createServer(deps: ServerDeps) {
       return;
     }
 
-    // 手机（或本机浏览器）
+    // 手机（或本机浏览器）；电脑上的设置窗口也走这里，但带管理员身份
     socket.join(MOBILE_ROOM);
+    socket.data.admin = auth.role === 'admin' && auth.token === deps.internalToken && local;
     socket.data.nickname = String(auth.nickname ?? '').slice(0, 16) || '访客';
     const s = deps.getSettings();
-    socket.data.pinOk = !s.pinEnabled || String(auth.pin ?? '') === s.pin;
+    socket.data.pinOk = socket.data.admin || !s.pinEnabled || String(auth.pin ?? '') === s.pin;
     socket.emit(EV.AUTH, { needPin: !socket.data.pinOk });
     socket.emit(EV.STATE, core.state());
 
@@ -193,23 +212,30 @@ export function createServer(deps: ServerDeps) {
     });
 
     socket.on('ytdlp:update', async (_p: unknown, ack) => {
-      if (!guard(socket, ack)) return;
+      if (!adminOnly(socket, ack)) return;
       try { okAck(ack, { ok: true, error: await search.update() }); }
+      catch (e: any) { okAck(ack, { ok: false, error: String(e?.message ?? e) }); }
+    });
+
+    // 在电脑上打开 YouTube 登录窗口 / 退出账号
+    socket.on(EV.YT_ACCOUNT, async (p: { action?: string }, ack) => {
+      if (!adminOnly(socket, ack)) return;
+      if (p?.action !== 'login' && p?.action !== 'logout') return okAck(ack, { ok: false, error: '未知操作' });
+      try { await deps.ytAccount(p.action); okAck(ack, { ok: true }); }
       catch (e: any) { okAck(ack, { ok: false, error: String(e?.message ?? e) }); }
     });
 
     socket.on(EV.SETTINGS_GET, (_p: unknown, ack) => {
       if (typeof ack !== 'function') return;
       const v = deps.getSettings();
-      // 未通过 PIN 的设备看不到 PIN
-      ack(canWrite(socket) ? v : { ...v, pin: '' });
+      // 只有电脑上的设置窗口能看到 PIN
+      ack(socket.data.admin ? v : { ...v, pin: '' });
     });
 
     socket.on(EV.SETTINGS_UPDATE, async (p: Partial<SettingsView>, ack) => {
-      if (!guard(socket, ack)) return;
+      if (!adminOnly(socket, ack)) return;
       try {
         await deps.updateSettings(p ?? {});
-        socket.data.pinOk = true; // 自己改的 PIN 自己有效
         okAck(ack, { ok: true });
         io.to(MOBILE_ROOM).emit(EV.SETTINGS);
       } catch (e: any) {

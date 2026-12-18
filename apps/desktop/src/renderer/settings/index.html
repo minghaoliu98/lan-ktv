@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>LAN KTV 设置</title>
+  <link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+  <header>
+    <h1>LAN KTV 设置</h1>
+    <span id="conn" class="muted">连接中…</span>
+  </header>
+
+  <main id="main" class="hidden">
+    <section>
+      <h2>画面</h2>
+      <div class="card">
+        <label class="lbl" for="display">播放画面输出到</label>
+        <select id="display"></select>
+      </div>
+    </section>
+
+    <section>
+      <h2>网络与点歌</h2>
+      <div class="card">
+        <label class="lbl" for="ip">局域网地址（二维码）</label>
+        <select id="ip"></select>
+        <p class="hint">手机扫不到时，换成和手机同一个 Wi-Fi 的那个地址。</p>
+      </div>
+      <div class="card">
+        <div class="row between">
+          <label class="lbl flat">房间 PIN</label>
+          <button id="pin-on" class="switch" type="button"><i></i></button>
+        </div>
+        <p class="hint">开启后，扫二维码的手机自动通过；手动输入地址的需要输入 PIN 才能点歌和遥控。</p>
+        <div id="pin-row" class="row">
+          <input id="pin" inputmode="numeric" maxlength="4" />
+          <button id="pin-save" class="btn" type="button">保存</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row between">
+          <label class="lbl flat">搜索默认只找 KTV/伴奏版</label>
+          <button id="ktv" class="switch" type="button"><i></i></button>
+        </div>
+        <p class="hint">搜索时自动在关键词后加 "karaoke"。每台手机在点歌页还能单独切换。</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>YouTube</h2>
+      <div class="card">
+        <div class="row between">
+          <div>
+            <label class="lbl flat">YouTube 账号</label>
+            <p id="yt-status" class="hint"></p>
+          </div>
+          <button id="yt-btn" class="btn" type="button"></button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row between">
+          <label class="lbl flat">屏蔽广告</label>
+          <button id="adblock" class="switch" type="button"><i></i></button>
+        </div>
+        <p class="hint">自动去掉或跳过 YouTube 广告：当前这首立刻开始自动跳过，从下一首起完全生效。
+          违反 YouTube 服务条款；YouTube 发现后可能弹警告或限制播放，出现这种情况请关掉。Premium 账号不需要开。</p>
+      </div>
+      <div class="card">
+        <div class="row between">
+          <div>
+            <label class="lbl flat">搜索引擎（yt-dlp）</label>
+            <p class="hint">搜索突然失效时点这里更新</p>
+          </div>
+          <button id="ytdlp" class="btn" type="button">更新</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>伴唱（消除人声）</h2>
+      <div class="card">
+        <label class="lbl" for="output">处理后的声音输出到</label>
+        <select id="output"></select>
+        <label class="lbl gap" id="band-label"></label>
+        <div class="row"><span class="tiny">低</span><input id="low" type="range" min="80" max="500" step="10" /></div>
+        <div class="row"><span class="tiny">高</span><input id="high" type="range" min="2000" max="10000" step="100" /></div>
+        <div class="row between">
+          <span class="hint flat">低频以下（贝斯、底鼓）和高频以上保留原样</span>
+          <button id="band-save" class="btn" type="button">应用</button>
+        </div>
+        <details>
+          <summary>如何启用伴唱？</summary>
+          <div id="guide"></div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="hidden"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="settings.js"></script>
+</body>
+</html>
