@@ -8,8 +8,6 @@
     "apps/mobile"
   ],
   "scripts": {
-    "postinstall": "npm run rebuild:native",
-    "rebuild:native": "electron-rebuild -f -w better-sqlite3 -m apps/desktop",
     "fetch:ytdlp": "node scripts/fetch-yt-dlp.mjs",
     "build:mobile": "npm run build -w apps/mobile",
     "build:desktop": "npm run build -w apps/desktop",
@@ -21,10 +19,7 @@
     "fetch:vbcable": "node scripts/fetch-vbcable.mjs",
     "dist:win": "npm run fetch:ytdlp && npm run fetch:vbcable && npm run dist"
   },
-  "devDependencies": {
-    "@electron/rebuild": "^3.6.1"
-  },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   }
 }

@@ -59,7 +59,7 @@ function saveNick() { setNickname(nick.value || store.nickname); toast('昵称�
       </div>
       <div class="card">
         <label class="lbl">其他设置在电脑上</label>
-        <p class="muted hint">画面输出、局域网地址、房间 PIN、YouTube 账号、屏蔽广告、伴唱声音等，
+        <p class="muted hint">画面输出、局域网地址、房间 PIN、YouTube 账号、自动跳过广告、伴唱声音等，
           请在电脑的播放画面上动一下鼠标，点「设置」（或按 F2）。</p>
       </div>
     </template>

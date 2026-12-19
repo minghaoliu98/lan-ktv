@@ -57,7 +57,7 @@ export interface SettingsView {
   outputDeviceId: string;
   outputDevices: { id: string; label: string }[];
   platform: string;
-  adBlock: boolean;      // 屏蔽 YouTube 广告
+  adBlock: boolean;      // 自动跳过 YouTube 广告
   ytLoggedIn: boolean;   // 播放器已登录 YouTube 账号
   vbcable: { bundled: boolean; installed: boolean }; // Windows：随程序附带的 VB-Cable 安装包 / 系统里是否已装
 }

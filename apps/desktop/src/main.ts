@@ -229,7 +229,7 @@ app.whenReady().then(async () => {
     if (typeof p.outputDeviceId === 'string') saved.outputDeviceId = p.outputDeviceId;
     if (typeof p.adBlock === 'boolean') {
       saved.adBlock = p.adBlock;
-      // 正在放的这首立刻生效"跳过广告"；删除广告数据要从下一首开始
+      // 正在放的这首立刻生效
       if (ytGuest && !ytGuest.isDestroyed()) ytGuest.send('ktv:yt-config', { adBlock: saved.adBlock });
     }
     save();

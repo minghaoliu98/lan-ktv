@@ -9,27 +9,10 @@ let config: Config = { adBlock: false };
 try { config = { ...config, ...(ipcRenderer.sendSync('ktv:yt-config') ?? {}) }; } catch { /* 用默认值 */ }
 ipcRenderer.on('ktv:yt-config', (_e, c: Partial<Config>) => { config = { ...config, ...c }; });
 
-// ---------- 屏蔽广告（开关打开时）：在页面主环境里把播放数据里的广告条目删掉 ----------
-// 必须在 YouTube 脚本运行之前装好，所以放在预加载最前面。
-const PRUNE = `(() => {
-  const KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
-  const clean = (o) => {
-    if (o && typeof o === 'object') {
-      for (const k of KEYS) if (k in o) delete o[k];
-      if (o.playerResponse && typeof o.playerResponse === 'object') clean(o.playerResponse);
-    }
-    return o;
-  };
-  const parse = JSON.parse;
-  JSON.parse = function (...a) { return clean(parse.apply(this, a)); };
-  const json = Response.prototype.json;
-  Response.prototype.json = function () { return json.call(this).then(clean); };
-  let v;
-  try {
-    Object.defineProperty(window, 'ytInitialPlayerResponse', { configurable: true, get: () => v, set: (x) => { v = clean(x); } });
-  } catch (e) {}
-})();`;
-if (config.adBlock) webFrame.executeJavaScript(PRUNE).catch(() => {});
+// 开关 adBlock = 自动跳过广告（见 skipAd）。
+// 注意：不要改写页面的 JSON.parse / Response.json 去删播放数据里的广告字段（adPlacements、playerAds、
+// adBreakHeartbeatParams 等）。YouTube 现在的 SABR 视频流会在播放中途依赖这些数据，删掉后
+// 播放器会在几十秒后报"出了点问题。请刷新或稍后重试"。
 
 // ---------- 只留全屏视频：隐藏 YouTube 的页面和播放器界面 ----------
 webFrame.insertCSS(`
@@ -71,7 +54,15 @@ const RETRY_KEY = `ktv-retry:${pageId}`;
 const MAX_RETRIES = 2;
 
 const send = (msg: Record<string, unknown>) => ipcRenderer.sendToHost('yt', msg);
-
+// 调试日志：转发到主进程控制台
+let inAd = false;
+const dbg = (message: string) => send({ type: 'log', videoId: pageId, message });
+function vinfo(): string {
+  const v = document.querySelector<HTMLVideoElement>('#movie_player video.html5-main-video') ?? document.querySelector('video');
+  if (!v) return 'no-video';
+  const b = v.buffered.length ? v.buffered.end(v.buffered.length - 1).toFixed(1) : '-';
+  return `t=${v.currentTime.toFixed(1)} buf=${b} dur=${v.duration} rs=${v.readyState} paused=${v.paused} rate=${v.playbackRate} muted=${v.muted} ad=${!!document.getElementById('movie_player')?.classList.contains('ad-showing')} err=${v.error?.code ?? '-'}`;
+}
 const player = () => document.getElementById('movie_player');
 const video = () =>
   (document.querySelector('#movie_player video.html5-main-video') ?? document.querySelector('video')) as HTMLVideoElement | null;
@@ -109,14 +100,20 @@ function tick() {
   const err = playabilityError();
   if (err) {
     // 没开始播就出错（视频不可用、需要登录等）：等 3 秒确认后跳过。
-    // 播到一半出错（多半是网络抖动）：先等 8 秒看 YouTube 能不能自己恢复，再从断点重新加载页面。
-    if (!troubleSince) troubleSince = Date.now();
+    // 播到一半出错：YouTube 的错误画面不会自己消失，等 3 秒确认不是一闪而过，就从断点重新加载页面。
+    if (!troubleSince) {
+      troubleSince = Date.now();
+      dbg(`page error "${err}" ${vinfo()}`);
+      // YouTube 播放器自己的调试信息（含错误码），在页面主环境里读取
+      webFrame.executeJavaScript(`(() => { try { const p = document.getElementById('movie_player'); return String(p.getDebugText ? p.getDebugText(true) : 'no getDebugText'); } catch (e) { return 'debug failed: ' + e; } })()`)
+        .then((t) => dbg(`yt debug: ${String(t).replace(/\s+/g, ' ').slice(0, 3000)}`)).catch(() => {});
+    }
     const waited = Date.now() - troubleSince;
     if (!started) {
       if (waited >= 3000 && !errorSent) { errorSent = true; send({ type: 'error', videoId: pageId, message: err }); }
       return report('loading', null);
     }
-    if (waited >= 8000) retryOrFail(err);
+    if (waited >= 3000) retryOrFail(err);
     return report('buffering', null);
   }
 
@@ -134,7 +131,13 @@ function tick() {
   // 偶尔弹出的"视频已暂停，是否继续观看？"
   document.querySelector<HTMLElement>('yt-confirm-dialog-renderer #confirm-button button')?.click();
 
-  if (isAd()) {
+  const ad = isAd();
+  if (ad !== inAd) {
+    inAd = ad;
+    dbg(ad ? `ad start: t=${v.currentTime.toFixed(1)} dur=${v.duration} skipBtn=${!!document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern')} adBlock=${config.adBlock}`
+      : `ad end: t=${v.currentTime.toFixed(1)} dur=${v.duration}`);
+  }
+  if (ad) {
     lastAdAt = Date.now();
     if (config.adBlock) skipAd(v);
     else v.muted = wantMuted;

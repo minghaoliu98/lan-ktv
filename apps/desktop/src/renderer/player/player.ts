@@ -11,7 +11,7 @@ interface State {
 }
 type GuestState = 'loading' | 'ad' | 'playing' | 'paused' | 'buffering' | 'ended';
 interface GuestMsg {
-  type: 'hello' | 'state' | 'ended' | 'error' | 'retry';
+  type: 'hello' | 'state' | 'ended' | 'error' | 'retry' | 'log';
   videoId: string | null;
   state?: GuestState; position?: number; duration?: number; volume?: number; muted?: boolean; message?: string;
 }
@@ -71,6 +71,10 @@ function onGuest(m: GuestMsg) {
       endedSent = currentId;
       socket.emit('player:event', { type: 'ended', videoId: currentId });
     }
+    return;
+  }
+  if (m.type === 'log') {
+    socket.emit('player:event', { type: 'log', videoId: currentId, message: m.message ?? '' });
     return;
   }
   if (m.type === 'retry') {

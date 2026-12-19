@@ -116,7 +116,7 @@ $('pin-save').addEventListener('click', () => {
   save({ pin });
 });
 $('ktv').addEventListener('click', () => s && save({ ktvKeyword: !s.ktvKeyword }));
-$('adblock').addEventListener('click', () => s && save({ adBlock: !s.adBlock }, s.adBlock ? '已关闭屏蔽广告' : '已开启屏蔽广告'));
+$('adblock').addEventListener('click', () => s && save({ adBlock: !s.adBlock }, s.adBlock ? '已关闭自动跳过广告' : '已开启自动跳过广告'));
 $('yt-btn').addEventListener('click', async () => {
   if (!s) return;
   if (s.ytLoggedIn && !confirm('确定退出 YouTube 账号？')) return;
