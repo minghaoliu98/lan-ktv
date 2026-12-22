@@ -9,13 +9,15 @@ import { findYtDlp, SearchService } from './services/search';
 import { lanCandidates, listenWithFallback, pickIp, portRange } from './services/net';
 import { createServer, type AudioReport } from './server';
 import { routeYouTubeAudio } from './audio-route';
+import { restoreDefault, switchDefaultToCable } from './default-audio';
 import type { SettingsView } from './shared/types';
 
 // 播放器需要无手势自动播放；隐藏窗口也要持续处理音频
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 
-if (!app.requestSingleInstanceLock()) {
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
   // 已经有一个在运行（或上一个还没完全退出）：把那个窗口调到前面，自己退出
   console.log('LAN KTV 已经在运行，已切换到正在运行的窗口。如果刚关掉旧窗口，请等几秒再启动。');
   app.quit();
@@ -65,8 +67,19 @@ let loginWin: BrowserWindow | null = null;
 let settingsWin: BrowserWindow | null = null;
 let ytGuest: WebContents | null = null; // 播放器里 <webview> 的 YouTube 页面
 
+// Windows：运行期间把系统默认播放设备切到 CABLE Input，退出时切回原来的设备（见 default-audio.ts）
+const audioStateFile = () => join(app.getPath('userData'), 'default-audio.json');
+let defaultSwitched = false;
+
 app.whenReady().then(async () => {
+  if (!gotLock) return;
   Menu.setApplicationMenu(null);
+  const defaultSwitch = switchDefaultToCable(audioStateFile()).then((r) => {
+    defaultSwitched = r.switched;
+    if (r.error) console.log('[audio] 切换默认播放设备失败：', r.error);
+    else if (r.switched) console.log('[audio] 默认播放设备已切到 CABLE Input，退出时切回', r.previous);
+    return r;
+  });
 
   // 允许麦克风（实为虚拟声卡输入）与输出设备选择，其余权限拒绝
   const allowed = new Set(['media', 'speaker-selection', 'fullscreen', 'autoplay']);
@@ -162,6 +175,12 @@ app.whenReady().then(async () => {
   };
 
   // ---------- 人声消除：协调音频窗口与播放器路由 ----------
+  // 默认设备切到 CABLE 后，处理后的声音仍从原来的默认设备（如 NVIDIA）播出
+  let preferLabel = '';
+  defaultSwitch.then((r) => {
+    preferLabel = r.previous ?? '';
+    try { srv.sendAudioConfig(audioConfig()); } catch { /* 服务器还没创建：音频窗口连上后会收到 */ }
+  });
   let routeTimer: NodeJS.Timeout | null = null;
   let wasMono = false;
   const audioConfig = () => ({
@@ -169,6 +188,7 @@ app.whenReady().then(async () => {
     lowHz: saved.lowHz,
     highHz: saved.highHz,
     outputDeviceId: saved.outputDeviceId,
+    preferLabel,
     active: core.audio.routed,
   });
 
@@ -438,3 +458,4 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => { if (defaultSwitched) restoreDefault(audioStateFile()); });

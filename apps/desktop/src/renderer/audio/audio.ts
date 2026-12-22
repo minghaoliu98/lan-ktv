@@ -2,7 +2,7 @@
 export {};
 declare const io: any;
 
-interface Config { mode: 'original' | 'karaoke'; lowHz: number; highHz: number; outputDeviceId: string; active: boolean }
+interface Config { mode: 'original' | 'karaoke'; lowHz: number; highHz: number; outputDeviceId: string; preferLabel?: string; active: boolean }
 
 const VIRTUAL_IN = /CABLE Output|BlackHole/i;
 const VIRTUAL_ANY = /CABLE|BlackHole|VB-Audio/i;
@@ -46,6 +46,9 @@ let defaultLabel = '';
 function resolveSink(): string {
   const real = report.outputs;
   if (cfg.outputDeviceId && real.some((d) => d.id === cfg.outputDeviceId)) return cfg.outputDeviceId;
+  // 程序把系统默认切到了 CABLE Input：用切换前的默认设备
+  const prefer = cfg.preferLabel && real.find((d) => d.label === cfg.preferLabel);
+  if (prefer) return prefer.id;
   const plain = defaultLabel.replace(/^(Default|默认值?|預設)\s*[-–]\s*/i, '');
   const same = real.find((d) => d.label === plain);
   return same?.id ?? real[0]?.id ?? '';
@@ -134,7 +137,7 @@ function applyConfig() {
 
 socket.on('connect', () => { start(); });
 socket.on('audio:config', async (c: Config) => {
-  const outChanged = c.outputDeviceId !== cfg.outputDeviceId;
+  const outChanged = c.outputDeviceId !== cfg.outputDeviceId || (c.preferLabel ?? '') !== (cfg.preferLabel ?? '');
   cfg = { ...cfg, ...c };
   if (outChanged && ctx) {
     const anyCtx = ctx as any;
