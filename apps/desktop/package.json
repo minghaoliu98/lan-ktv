@@ -1,7 +1,7 @@
 {
   "name": "@ktv/desktop",
   "productName": "LAN KTV",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "main": "dist/main.js",
   "scripts": {
@@ -23,7 +23,8 @@
     "@types/qrcode": "^1.5.5",
     "electron": "45.8.2",
     "electron-builder": "^25.1.8",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "socket.io-client": "^4.8.1"
   },
   "build": {
     "appId": "us.debont.lanktv",
@@ -35,12 +36,21 @@
     },
     "files": [
       "dist/**/*",
+      "!dist/extension",
+      "!dist/test",
       "package.json"
     ],
     "extraResources": [
       {
         "from": "resources/bin",
         "to": "bin",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "dist/extension",
+        "to": "extension",
         "filter": [
           "**/*"
         ]
@@ -55,21 +65,11 @@
           ]
         }
       ],
-      "extraResources": [
-        {
-          "from": "resources/vbcable",
-          "to": "vbcable",
-          "filter": [
-            "**/*"
-          ]
-        }
-      ],
       "signAndEditExecutable": false
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "include": "build/installer.nsh",
       "shortcutName": "LAN KTV",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
@@ -83,10 +83,7 @@
           ]
         }
       ],
-      "category": "public.app-category.entertainment",
-      "extendInfo": {
-        "NSMicrophoneUsageDescription": "用于从虚拟声卡（BlackHole）读取播放声音，实现原唱/伴唱切换。"
-      }
+      "category": "public.app-category.entertainment"
     }
   }
 }

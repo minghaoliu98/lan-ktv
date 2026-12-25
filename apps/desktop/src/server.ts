@@ -1,5 +1,4 @@
 import express from 'express';
-import QRCode from 'qrcode';
 import http from 'node:http';
 import { Server as IOServer, type Socket } from 'socket.io';
 import type { Db } from './services/db';
@@ -7,36 +6,38 @@ import type { KtvCore, PlayerEvent } from './services/ktv';
 import type { SearchService } from './services/search';
 import { isLoopback } from './services/net';
 import { EV } from './shared/events';
-import type { Ack, AddResult, AudioMode, PlayerCmd, SettingsView, Video } from './shared/types';
+import type { Ack, AddResult, PlayerCmd, SettingsView, Video } from './shared/types';
 import { parseYouTubeId } from './shared/youtube';
 
-export interface AudioReport {
-  available: boolean;
-  outputs: { id: string; label: string }[];
-  defaultIsVirtual: boolean;
-  mono: boolean;
-  latencyMs: number | null;
-  error: string | null;
+/** 发给播放器扩展的配置 */
+export interface PlayerConfig {
+  adBlock: boolean;
+  qr: string;          // 二维码图片（data URL：YouTube 页面里不能直接加载本机图片）
+  fullscreen: boolean;
+  bounds: { x: number; y: number; width: number; height: number };
 }
+/** 播放器扩展报告的窗口事件 */
+export interface PlayerWinEvent { cmd?: 'settings'; fullscreen?: boolean; user?: boolean; closed?: boolean; loggedIn?: boolean }
 
 export interface ServerDeps {
   core: KtvCore;
   db: Db;
   search: SearchService;
-  internalToken: string;               // 播放器/音频窗口的身份令牌
+  internalToken: string;               // 播放器/设置窗口的身份令牌
   mobileDir: string;                   // 手机端构建产物
-  rendererDir: string;                 // player/ audio/ 页面
+  rendererDir: string;                 // player/ settings/ 页面
   getSettings: () => SettingsView;
   updateSettings: (patch: Partial<SettingsView>) => Promise<void> | void;
-  onAudioReport: (r: AudioReport) => void;
-  onPlayerFrameReady?: () => void;
-  ytAccount: (action: 'login' | 'logout') => Promise<void>;
-  installVbCable: () => Promise<void>;
+  openYouTube: () => void;             // 在 KTV 专用浏览器里打开 YouTube（登录、管理账号）
+  openSetup: () => void;               // 打开带地址栏的窗口来装扩展
+  playerInfo: () => { browser: string; extensionsUrl: string; extensionDir: string };
+  playerConfig: () => PlayerConfig;
+  onPlayerConnected: (connected: boolean) => void;
+  onPlayerWin: (e: PlayerWinEvent) => void;
 }
 
 const MOBILE_ROOM = 'mobile';
 const PLAYER_ROOM = 'player';
-const AUDIO_ROOM = 'audio';
 
 export function createServer(deps: ServerDeps) {
   const { core, db, search } = deps;
@@ -49,11 +50,10 @@ export function createServer(deps: ServerDeps) {
     isLoopback(req.socket.remoteAddress) ? next() : res.status(403).send('forbidden');
   app.use('/player', localOnly, express.static(`${deps.rendererDir}/player`));
   app.use('/settings', localOnly, express.static(`${deps.rendererDir}/settings`));
-  app.use('/audio', localOnly, (_req, res, next) => {
-    // AudioWorklet 模块需要允许跨源加载
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    next();
-  }, express.static(`${deps.rendererDir}/audio`));
+  const tokenOnly: express.RequestHandler = (req, res, next) =>
+    req.query.token === deps.internalToken ? next() : res.status(403).send('forbidden');
+  app.get('/player-info', localOnly, tokenOnly, (_req, res) => { res.json(deps.playerInfo()); });
+  app.post('/player-setup', localOnly, tokenOnly, (_req, res) => { deps.openSetup(); res.json({ ok: true }); });
 
   // ---------- API ----------
   const wrap = (fn: (req: express.Request, res: express.Response) => Promise<unknown>): express.RequestHandler =>
@@ -82,14 +82,6 @@ export function createServer(deps: ServerDeps) {
     res.json(db.mark(video));
   }));
 
-  // 二维码（播放器窗口显示）：内容为当前手机入口地址
-  app.get('/qr.svg', wrap(async (_req, res) => {
-    const url = core.url || 'http://127.0.0.1';
-    const svg = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } });
-    res.setHeader('Cache-Control', 'no-store');
-    res.type('image/svg+xml').send(svg);
-  }));
-
   app.get('/api/history', (_req, res) => { res.json(db.history()); });
   app.get('/api/favorites', (_req, res) => { res.json(db.favorites()); });
   app.get('/api/top', (_req, res) => { res.json(db.top()); });
@@ -100,7 +92,7 @@ export function createServer(deps: ServerDeps) {
     if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
   };
   app.use(express.static(deps.mobileDir, { index: 'index.html', maxAge: '1h', setHeaders: noCacheHtml }));
-  app.get(/^\/(?!api|socket\.io|player|settings|audio|qr\.svg).*/, (_req, res) => {
+  app.get(/^\/(?!api|socket\.io|player|settings).*/, (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(`${deps.mobileDir}/index.html`);
   });
@@ -120,7 +112,7 @@ export function createServer(deps: ServerDeps) {
   // 电脑相关设置只能在电脑上的设置窗口里改
   const adminOnly = (s: Socket, ack?: (a: any) => void): boolean => {
     if (s.data.admin === true) return true;
-    ack?.({ ok: false, error: '这项设置请在电脑上修改：在播放画面上动一下鼠标，点「设置」' });
+    ack?.({ ok: false, error: '这项设置请在电脑上修改：在播放画面上动一下鼠标，点「设置」（或按 F2）' });
     return false;
   };
 
@@ -128,23 +120,24 @@ export function createServer(deps: ServerDeps) {
     const auth = socket.handshake.auth ?? {};
     const local = isLoopback(socket.handshake.address);
 
-    // 播放器窗口
+    // 播放器（KTV 专用浏览器里的扩展）
     if (auth.role === 'player' && auth.token === deps.internalToken && local) {
       socket.join(PLAYER_ROOM);
+      deps.onPlayerConnected(true);
+      socket.on('disconnect', () => { if (!io.sockets.adapter.rooms.get(PLAYER_ROOM)?.size) deps.onPlayerConnected(false); });
       socket.emit(EV.STATE, core.state());
+      socket.emit(EV.PLAYER_CONFIG, deps.playerConfig());
+      socket.on(EV.PLAYER_WIN, (e: PlayerWinEvent) => {
+        if (!e) return;
+        console.log(`[player] window ${JSON.stringify(e)}`);
+        deps.onPlayerWin(e);
+      });
       socket.on(EV.PLAYER_EVENT, (e: PlayerEvent | { type: 'log'; videoId?: string; message?: string }) => {
         // 除了频繁的状态更新，其余播放器事件都打印出来，方便排查"播到一半停了"之类的问题
         if (e?.type !== 'status') console.log(`[player] ${new Date().toLocaleTimeString()} ${JSON.stringify(e)}`);
         if (e?.type === 'log') return;
-        if (e?.type === 'ready') deps.onPlayerFrameReady?.();
         core.onPlayerEvent(e);
       });
-      return;
-    }
-    // 音频处理窗口
-    if (auth.role === 'audio' && auth.token === deps.internalToken && local) {
-      socket.join(AUDIO_ROOM);
-      socket.on(EV.AUDIO_REPORT, (r: AudioReport) => deps.onAudioReport(r));
       return;
     }
 
@@ -193,13 +186,6 @@ export function createServer(deps: ServerDeps) {
       okAck(ack, { ok: true });
     });
 
-    socket.on(EV.AUDIO_MODE, (p: { mode: AudioMode }, ack) => {
-      if (!guard(socket, ack)) return;
-      if (p?.mode === 'karaoke' && !core.audio.available) return okAck(ack, { ok: false, error: '电脑端未启用人声消除' });
-      core.setAudioMode(p?.mode);
-      okAck(ack, { ok: true });
-    });
-
     socket.on(EV.UI_QR, (p: { visible: boolean }, ack) => {
       if (!guard(socket, ack)) return;
       core.setShowQr(!!p?.visible);
@@ -218,19 +204,11 @@ export function createServer(deps: ServerDeps) {
       catch (e: any) { okAck(ack, { ok: false, error: String(e?.message ?? e) }); }
     });
 
-    // 以管理员身份打开随程序附带的 VB-Cable 安装程序
-    socket.on('vbcable:install', async (_p: unknown, ack) => {
+    // 在 KTV 专用浏览器里打开 YouTube：登录、退出、切换账号
+    socket.on(EV.YT_ACCOUNT, (_p: unknown, ack) => {
       if (!adminOnly(socket, ack)) return;
-      try { await deps.installVbCable(); okAck(ack, { ok: true }); }
-      catch (e: any) { okAck(ack, { ok: false, error: String(e?.message ?? e) }); }
-    });
-
-    // 在电脑上打开 YouTube 登录窗口 / 退出账号
-    socket.on(EV.YT_ACCOUNT, async (p: { action?: string }, ack) => {
-      if (!adminOnly(socket, ack)) return;
-      if (p?.action !== 'login' && p?.action !== 'logout') return okAck(ack, { ok: false, error: '未知操作' });
-      try { await deps.ytAccount(p.action); okAck(ack, { ok: true }); }
-      catch (e: any) { okAck(ack, { ok: false, error: String(e?.message ?? e) }); }
+      deps.openYouTube();
+      okAck(ack, { ok: true });
     });
 
     socket.on(EV.SETTINGS_GET, (_p: unknown, ack) => {
@@ -259,8 +237,10 @@ export function createServer(deps: ServerDeps) {
   core.on('player:do', (p) => io.to(PLAYER_ROOM).emit(EV.PLAYER_DO, p));
   core.on('player:idle', () => io.to(PLAYER_ROOM).emit(EV.PLAYER_DO, { cmd: 'idle' }));
 
-  const sendAudioConfig = (cfg: Record<string, unknown>) => io.to(AUDIO_ROOM).emit(EV.AUDIO_CONFIG, cfg);
   const toast = (text: string) => io.to(MOBILE_ROOM).to(PLAYER_ROOM).emit(EV.TOAST, { text });
 
-  return { app, server, io, sendAudioConfig, toast };
+  const sendPlayerConfig = () => io.to(PLAYER_ROOM).emit(EV.PLAYER_CONFIG, deps.playerConfig());
+  const player = (cmd: 'place' | 'focus' | 'close', extra: object = {}) => io.to(PLAYER_ROOM).emit(EV.PLAYER_DO, { cmd, ...extra });
+
+  return { app, server, io, toast, sendPlayerConfig, player };
 }

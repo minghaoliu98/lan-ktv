@@ -1,5 +1,5 @@
 // 编译渲染进程脚本（无模块的普通脚本），并复制 html/css 到 dist/renderer
-import { cpSync, mkdirSync, readdirSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,3 +23,13 @@ for (const dir of readdirSync(src, { withFileTypes: true })) {
   });
 }
 console.log('renderer → dist/renderer');
+
+// 浏览器扩展：版本号跟随程序，并带上 Socket.IO 客户端
+const ext = join(root, 'dist', 'extension');
+cpSync(join(root, 'extension'), ext, { recursive: true });
+const manifest = JSON.parse(readFileSync(join(ext, 'manifest.json'), 'utf8'));
+manifest.version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+writeFileSync(join(ext, 'manifest.json'), JSON.stringify(manifest, null, 2));
+const client = join(dirname(require.resolve('socket.io-client/package.json')), 'dist', 'socket.io.esm.min.js');
+writeFileSync(join(ext, 'socket.io.esm.min.js'), readFileSync(client, 'utf8').replace(/\n\/\/# sourceMappingURL=.*/, ''));
+console.log('extension → dist/extension');

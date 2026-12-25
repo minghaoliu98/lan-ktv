@@ -49,29 +49,18 @@
 - [x] 6.4 卡片按钮：Add to Queue / 插歌，toast "前面还有 N 首"，重复确认
 - [x] 6.5 粘贴链接点歌（搜索框自动识别链接）
 - [x] 6.6 已点页：正在播放、队列、拖动排序、删除按钮、置顶、自己点的高亮
-- [x] 6.7 遥控页：播放/暂停、切歌、重唱、音量、原唱/伴唱、二维码显示开关
+- [x] 6.7 遥控页：播放/暂停、切歌、重唱、音量、二维码显示开关
 - [x] 6.8 更多页：已唱、收藏、常唱、设置（KTV 关键词开关）
 - [ ] 6.9 深色模式、44px 点击区域、iOS Safari / Android Chrome 实机测试
 
-## 7. 人声消除（vocal-removal）
-- [x] 7.1 设备枚举：检测 BlackHole / VB-Cable，列出真实输出设备
-- [x] 7.2 隐藏音频处理窗口：getUserMedia（关闭 EC/NS/AGC）→ AudioContext → setSinkId
-- [x] 7.3 vocal-remover AudioWorklet：LR4 分频 + 中频 L−R，原唱直通，20ms 交叉淡化
-- [x] 7.4 分频点设置（默认 200Hz / 5kHz）
-- [x] 7.5 单声道检测 → 自动回原唱 + toast
-- [ ] 7.6 延迟测试工具（目标 ≤ 50ms）
-- [ ] 7.7 平台引导：macOS 系统输出检测 + 麦克风权限；Windows 按应用输出设置说明
-- [x] 7.8 未安装虚拟声卡时的降级（直出 + 开关置灰 + 安装指引）
+## 7. 打包与发布
+- [x] 7.1 electron-builder 配置：mac dmg（universal，签名 + 公证），win nsis x64
+- [x] 7.2 设置页"更新 yt-dlp"
+- [ ] 7.3 首次启动向导：防火墙授权、选择显示器
 
-## 8. 打包与发布
-- [x] 8.1 electron-builder 配置：mac dmg（universal，签名 + 公证），win nsis x64
-- [x] 8.2 Info.plist 麦克风权限说明
-- [x] 8.3 设置页"更新 yt-dlp"
-- [ ] 8.4 首次启动向导：防火墙授权、选择显示器、（可选）配置人声消除
-
-## 9. 验收
-- [ ] 9.1 `openspec validate add-ktv-mvp` 通过
-- [ ] 9.2 3 台手机（iOS + Android）同时点歌、遥控，状态一致
-- [ ] 9.3 连续播放 2 小时无内存泄漏、无卡死
-- [ ] 9.4 拔网 / 程序强退后恢复验证
-- [ ] 9.5 Mac 与 Windows 各完整走一遍：扫码 → 搜索 → 点歌 → 连播 → 伴唱切换
+## 8. 验收
+- [ ] 8.1 `openspec validate add-ktv-mvp` 通过
+- [ ] 8.2 3 台手机（iOS + Android）同时点歌、遥控，状态一致
+- [ ] 8.3 连续播放 2 小时无内存泄漏、无卡死
+- [ ] 8.4 拔网 / 程序强退后恢复验证
+- [ ] 8.5 Mac 与 Windows 各完整走一遍：扫码 → 搜索 → 点歌 → 连播

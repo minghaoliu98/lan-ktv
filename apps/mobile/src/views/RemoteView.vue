@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { cmd, setAudioMode, setShowQr, store } from '../store';
+import { cmd, setShowQr, store } from '../store';
 
 const st = computed(() => store.state);
 const playing = computed(() => st.value?.player.status === 'playing');
 const hasSong = computed(() => !!st.value?.nowPlaying || (st.value?.queue.length ?? 0) > 0);
-const audio = computed(() => st.value?.audio);
 
 // 音量：拖动时本地显示，松手/停顿后发送
 const vol = ref(80);
@@ -16,11 +15,6 @@ function onVol() {
   dragging = true;
   clearTimeout(volTimer);
   volTimer = window.setTimeout(() => { cmd('volume', vol.value); dragging = false; }, 150);
-}
-
-function toggleKaraoke() {
-  if (!audio.value?.available) return;
-  setAudioMode(audio.value.mode === 'karaoke' ? 'original' : 'karaoke');
 }
 </script>
 
@@ -61,20 +55,6 @@ function toggleKaraoke() {
     <div class="card">
       <div class="row between">
         <div>
-          <strong>伴唱（消除人声）</strong>
-          <p class="muted desc">
-            <template v-if="!audio?.available">{{ audio?.message || '电脑端未启用人声消除' }}</template>
-            <template v-else-if="!audio.routed">{{ audio.message || '播放器声音没有接到虚拟声卡' }}</template>
-            <template v-else>{{ audio.mode === 'karaoke' ? '已开启 · 主唱人声减弱' : '原唱' }}<template v-if="audio.latencyMs != null"> · 延迟 {{ audio.latencyMs }}ms</template></template>
-          </p>
-        </div>
-        <button class="switch" :class="{ on: audio?.mode === 'karaoke' }" :disabled="!audio?.available" @click="toggleKaraoke" aria-label="伴唱开关"><i></i></button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="row between">
-        <div>
           <strong>大屏显示二维码</strong>
           <p class="muted desc">播放时在角落显示（待机画面总会显示）</p>
         </div>
@@ -102,5 +82,4 @@ function toggleKaraoke() {
 .switch i { position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
 .switch.on { background: var(--accent); }
 .switch.on i { transform: translateX(20px); }
-.switch:disabled { opacity: .4; }
 </style>

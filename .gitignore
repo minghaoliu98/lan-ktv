@@ -4,5 +4,3 @@ release/
 apps/desktop/resources/bin/
 *.log
 .DS_Store
-VBCABLE/
-apps/desktop/resources/vbcable/

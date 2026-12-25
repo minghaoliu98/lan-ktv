@@ -14,7 +14,6 @@ export default defineConfig({
     // 开发手机端界面时，接口转发到正在运行的电脑端
     proxy: {
       '/api': desktop,
-      '/qr.svg': desktop,
       '/socket.io': { target: desktop, ws: true },
     },
   },

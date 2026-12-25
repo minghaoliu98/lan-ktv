@@ -64,7 +64,8 @@
           <button id="adblock" class="switch" type="button"><i></i></button>
         </div>
         <p class="hint">出现广告时自动点「跳过」，不能跳过的静音并快进播完，立刻生效。
-          违反 YouTube 服务条款；YouTube 发现后可能弹警告或限制播放，出现这种情况请关掉。Premium 账号不需要开。</p>
+          违反 YouTube 服务条款；YouTube 发现后可能弹警告、限制播放或影响你登录的账号，出现这种情况请关掉。
+          不开也可以在广告出现时用鼠标点「跳过」。Premium 账号不需要开。</p>
       </div>
       <div class="card">
         <div class="row between">
@@ -74,32 +75,6 @@
           </div>
           <button id="ytdlp" class="btn" type="button">更新</button>
         </div>
-      </div>
-    </section>
-
-    <section>
-      <h2>伴唱（消除人声）</h2>
-      <div class="card">
-        <div id="vb-row" class="row between vb hidden">
-          <div>
-            <label class="lbl flat">虚拟声卡 VB-Cable</label>
-            <p id="vb-status" class="hint"></p>
-          </div>
-          <button id="vb-btn" class="btn" type="button"></button>
-        </div>
-        <label class="lbl" for="output">处理后的声音输出到</label>
-        <select id="output"></select>
-        <label class="lbl gap" id="band-label"></label>
-        <div class="row"><span class="tiny">低</span><input id="low" type="range" min="80" max="500" step="10" /></div>
-        <div class="row"><span class="tiny">高</span><input id="high" type="range" min="2000" max="10000" step="100" /></div>
-        <div class="row between">
-          <span class="hint flat">低频以下（贝斯、底鼓）和高频以上保留原样</span>
-          <button id="band-save" class="btn" type="button">应用</button>
-        </div>
-        <details>
-          <summary>如何启用伴唱？</summary>
-          <div id="guide"></div>
-        </details>
       </div>
     </section>
   </main>

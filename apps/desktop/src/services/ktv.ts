@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import type { AddResult, AudioMode, AudioState, KtvState, PlayerCmd, PlayerStatus, QueueItem, Video } from '../shared/types';
+import type { AddResult, KtvState, PlayerCmd, PlayerStatus, QueueItem, Video } from '../shared/types';
 
 /** 持久化接口（Db 实现；测试可传内存实现） */
 export interface Store {
@@ -33,7 +33,6 @@ const EMBED_ERRORS = new Set([101, 150]);
  *  'player:load'  ({item, transition})  让播放器加载某首
  *  'player:do'    ({cmd, value})        让播放器执行指令
  *  'player:idle'  ()                    播放器进入待机
- *  'audio:mode'   (mode)                音频模式变化
  */
 export class KtvCore extends EventEmitter {
   private queue: QueueItem[] = [];
@@ -41,7 +40,6 @@ export class KtvCore extends EventEmitter {
   private version = 0;
   private player: KtvState['player'] = { status: 'idle', position: 0, duration: 0, volume: 80, muted: false };
   private lastPosition = 0;
-  audio: AudioState = { available: false, routed: false, mode: 'original', mono: false, latencyMs: null, message: null };
   showQr = true;
   url = '';
 
@@ -59,7 +57,6 @@ export class KtvCore extends EventEmitter {
       nowPlaying: this.nowPlaying,
       queue: this.queue.slice(),
       player: { ...this.player },
-      audio: { ...this.audio },
       showQr: this.showQr,
       url: this.url,
     };
@@ -179,12 +176,10 @@ export class KtvCore extends EventEmitter {
       }
       if (typeof e.volume === 'number') this.player.volume = e.volume;
       if (typeof e.muted === 'boolean') this.player.muted = e.muted;
-      const statusChanged = e.status && e.status !== this.player.status;
       if (e.status) this.player.status = e.status;
       this.version++;
       // 位置更新很频繁：只在状态变化时持久化
       this.emit('state', this.state());
-      if (statusChanged) this.emit('player:status', this.player.status);
       return;
     }
     if (e.type === 'ended') {
@@ -209,18 +204,6 @@ export class KtvCore extends EventEmitter {
   }
 
   // ---------------- 其他 ----------------
-  setAudio(patch: Partial<AudioState>): void {
-    this.audio = { ...this.audio, ...patch };
-    this.changed(false);
-  }
-
-  setAudioMode(mode: AudioMode): void {
-    if (mode !== 'original' && mode !== 'karaoke') return;
-    this.audio.mode = mode;
-    this.emit('audio:mode', mode);
-    this.changed(false);
-  }
-
   setShowQr(v: boolean): void { this.showQr = !!v; this.changed(false); }
   setUrl(url: string): void { this.url = url; this.changed(false); }
 }

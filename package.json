@@ -16,8 +16,7 @@
     "dev:mobile": "npm run dev -w apps/mobile",
     "dist": "npm run build && npm run dist -w apps/desktop",
     "test": "npm run test -w apps/desktop",
-    "fetch:vbcable": "node scripts/fetch-vbcable.mjs",
-    "dist:win": "npm run fetch:ytdlp && npm run fetch:vbcable && npm run dist"
+    "dist:win": "npm run fetch:ytdlp && npm run dist"
   },
   "engines": {
     "node": ">=22"

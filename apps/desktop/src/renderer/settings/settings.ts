@@ -7,10 +7,7 @@ interface Settings {
   ktvKeyword: boolean; pinEnabled: boolean; pin: string;
   ip: string; ipCandidates: { name: string; address: string }[];
   displayId: number | null; displays: { id: number; label: string }[];
-  lowHz: number; highHz: number;
-  outputDeviceId: string; outputDevices: { id: string; label: string }[];
-  platform: string; adBlock: boolean; ytLoggedIn: boolean;
-  vbcable: { bundled: boolean; installed: boolean };
+  adBlock: boolean; ytLoggedIn: boolean; browser: string;
 }
 interface Ack { ok: boolean; error?: string }
 
@@ -66,37 +63,11 @@ function render() {
   $('ktv').classList.toggle('on', s.ktvKeyword);
 
   $('yt-status').textContent = s.ytLoggedIn
-    ? '已登录'
-    : '未登录（也能播放；登录后 Premium 无广告、可播年龄限制视频）';
-  $('yt-btn').textContent = s.ytLoggedIn ? '退出' : '登录';
+    ? `已在 KTV 专用的 ${s.browser} 里登录。要退出或换账号，点右边打开 YouTube 操作`
+    : `未登录（也能播放；登录后 Premium 无广告、可播年龄限制视频）`;
+  $('yt-btn').textContent = s.ytLoggedIn ? '打开 YouTube' : '登录';
   $('yt-btn').classList.toggle('red', !s.ytLoggedIn);
   $('adblock').classList.toggle('on', s.adBlock);
-
-  options($('output') as HTMLSelectElement,
-    [{ value: '', label: '自动（与系统默认相同的真实设备）' }, ...s.outputDevices.map((d) => ({ value: d.id, label: d.label }))],
-    s.outputDeviceId);
-  ($('low') as HTMLInputElement).value = String(s.lowHz);
-  ($('high') as HTMLInputElement).value = String(s.highHz);
-  bandLabel();
-
-  $('vb-row').classList.toggle('hidden', !s.vbcable.bundled);
-  $('vb-status').textContent = s.vbcable.installed
-    ? '已安装。VB-Audio 出品的捐赠软件（vb-cable.com），觉得好用可以去官网支持作者。'
-    : '伴唱（消除人声）需要它。VB-Audio 出品的捐赠软件（vb-cable.com），可免费使用；装完需重启电脑。';
-  $('vb-btn').textContent = s.vbcable.installed ? '重新安装' : '安装';
-  $('vb-btn').classList.toggle('red', !s.vbcable.installed);
-
-  $('guide').innerHTML = s.platform === 'darwin'
-    ? `<p>1. 安装 BlackHole 2ch（免费虚拟声卡），重启 LAN KTV。</p>
-       <p>2. 程序会自动把播放器的声音送进 BlackHole，处理后从上面选择的音箱播出。</p>
-       <p>3. 若手机遥控页提示"无法送进 BlackHole"，在 系统设置 → 声音 把输出设为 BlackHole 2ch。</p>`
-    : `<p>1. 点上面「虚拟声卡 VB-Cable」的「安装」（或自己从 vb-cable.com 下载安装），装完重启电脑后再打开 LAN KTV。</p>
-       <p>2. 程序会自动把播放器的声音送进 CABLE Input，处理后从上面选择的音箱播出。</p>
-       <p>3. 若手机遥控页提示"无法送进 VB-Cable"，在 设置 → 系统 → 声音 → 音量合成器 里把 LAN KTV 的输出设为 CABLE Input。</p>`;
-}
-
-function bandLabel() {
-  $('band-label').textContent = `人声频段：${($('low') as HTMLInputElement).value} Hz – ${($('high') as HTMLInputElement).value} Hz`;
 }
 
 async function load() {
@@ -119,11 +90,9 @@ $('ktv').addEventListener('click', () => s && save({ ktvKeyword: !s.ktvKeyword }
 $('adblock').addEventListener('click', () => s && save({ adBlock: !s.adBlock }, s.adBlock ? '已关闭自动跳过广告' : '已开启自动跳过广告'));
 $('yt-btn').addEventListener('click', async () => {
   if (!s) return;
-  if (s.ytLoggedIn && !confirm('确定退出 YouTube 账号？')) return;
-  const r = await call('yt:account', { action: s.ytLoggedIn ? 'logout' : 'login' });
+  const r = await call('yt:account', {});
   if (!r.ok) toast(r.error ?? '操作失败');
-  else if (!s.ytLoggedIn) toast('已打开登录窗口');
-  load();
+  else toast('已打开 YouTube 窗口，用完关掉它就行');
 });
 $('ytdlp').addEventListener('click', async () => {
   const btn = $('ytdlp') as HTMLButtonElement;
@@ -132,17 +101,6 @@ $('ytdlp').addEventListener('click', async () => {
   btn.disabled = false; btn.textContent = '更新';
   toast(r.ok ? `yt-dlp：${r.error || '已是最新'}` : `更新失败：${r.error}`);
 });
-$('vb-btn').addEventListener('click', async () => {
-  const r = await socket.timeout(60000).emitWithAck('vbcable:install', {}).catch(() => ({ ok: false, error: '超时' }));
-  toast(r.ok ? '已打开 VB-Cable 安装程序：点「Install Driver」，装完重启电脑' : r.error ?? '打开失败');
-});
-$('output').addEventListener('change', (e) => save({ outputDeviceId: (e.target as HTMLSelectElement).value }));
-$('low').addEventListener('input', bandLabel);
-$('high').addEventListener('input', bandLabel);
-$('band-save').addEventListener('click', () => save({
-  lowHz: Number(($('low') as HTMLInputElement).value),
-  highHz: Number(($('high') as HTMLInputElement).value),
-}));
 
 socket.on('connect', () => { $('conn').textContent = ''; load(); });
 socket.on('disconnect', () => { $('conn').textContent = '与程序断开，正在重连…'; });

@@ -1,7 +1,7 @@
 import { reactive } from 'vue';
 import { io } from 'socket.io-client';
 import { EV } from '@shared/events';
-import type { AddResult, AudioMode, KtvState, PlayerCmd, Video } from '@shared/types';
+import type { AddResult, KtvState, PlayerCmd, Video } from '@shared/types';
 
 // ---------- 本地存储（隐私模式下可能不可用，失败时退回内存） ----------
 const mem = new Map<string, string>();
@@ -99,10 +99,6 @@ export const removeItem = (queueId: string) => call(EV.QUEUE_REMOVE, { queueId }
 export const moveItem = (queueId: string, toIndex: number) => call(EV.QUEUE_MOVE, { queueId, toIndex });
 export async function cmd(c: PlayerCmd, value?: number) {
   const r = await call(EV.PLAYER_CMD, { cmd: c, value });
-  if (!r.ok && r.error) toast(r.error);
-}
-export async function setAudioMode(mode: AudioMode) {
-  const r = await call(EV.AUDIO_MODE, { mode });
   if (!r.ok && r.error) toast(r.error);
 }
 export const setShowQr = (visible: boolean) => call(EV.UI_QR, { visible });

@@ -17,17 +17,6 @@ export interface QueueItem extends Video {
 
 export type PlayerStatus = 'idle' | 'resume' | 'loading' | 'playing' | 'paused' | 'buffering' | 'stalled';
 
-export type AudioMode = 'original' | 'karaoke';
-
-export interface AudioState {
-  available: boolean;   // 找到虚拟声卡且处理链路在运行
-  routed: boolean;      // 播放器声音已送进虚拟声卡（不会重复出声）
-  mode: AudioMode;
-  mono: boolean;
-  latencyMs: number | null;
-  message: string | null;
-}
-
 export interface KtvState {
   version: number;
   nowPlaying: QueueItem | null;
@@ -39,7 +28,6 @@ export interface KtvState {
     volume: number;
     muted: boolean;
   };
-  audio: AudioState;
   showQr: boolean;
   url: string;
 }
@@ -52,14 +40,9 @@ export interface SettingsView {
   ipCandidates: { name: string; address: string }[];
   displayId: number | null;
   displays: { id: number; label: string }[];
-  lowHz: number;
-  highHz: number;
-  outputDeviceId: string;
-  outputDevices: { id: string; label: string }[];
-  platform: string;
   adBlock: boolean;      // 自动跳过 YouTube 广告
-  ytLoggedIn: boolean;   // 播放器已登录 YouTube 账号
-  vbcable: { bundled: boolean; installed: boolean }; // Windows：随程序附带的 VB-Cable 安装包 / 系统里是否已装
+  ytLoggedIn: boolean;   // KTV 专用浏览器已登录 YouTube 账号
+  browser: string;       // 正在用的浏览器：Chrome / Edge
 }
 
 export type PlayerCmd = 'play' | 'pause' | 'toggle' | 'skip' | 'restart' | 'volume' | 'mute';

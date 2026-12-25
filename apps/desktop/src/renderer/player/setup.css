@@ -1,0 +1,9 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: #050208; color: #f2eef7;
+  font: 20px/1.8 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+.hidden { display: none !important; }
+main { max-width: 860px; margin: 0 auto; padding: 8vh 32px; }
+h1 { font-size: 34px; color: #ffb13d; }
+li { margin: 14px 0; }
+code, kbd { background: #2b2435; padding: 4px 10px; border-radius: 6px; user-select: all; word-break: break-all; }
+button { font: inherit; font-size: 17px; color: #fff; background: #ff3d7f; border: 0; border-radius: 8px; padding: 4px 16px; cursor: pointer; }

@@ -3,58 +3,22 @@
 <head>
   <meta charset="utf-8" />
   <title>LAN KTV</title>
-  <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <link rel="stylesheet" href="player.css" />
+  <link rel="stylesheet" href="setup.css" />
 </head>
 <body>
-  <div id="stage">
-    <div id="yt-holder"></div>
-  </div>
-
-  <!-- 待机画面 -->
-  <section id="idle" class="screen">
-    <h1>LAN KTV</h1>
-    <img id="idle-qr" class="qr big" alt="二维码" />
-    <p class="hint">手机连同一个 Wi-Fi，扫码点歌</p>
-    <p id="idle-url" class="url"></p>
-    <ol id="idle-queue" class="queue-preview"></ol>
-    <p id="resume-hint" class="resume hidden">上次的歌单已恢复 · 在手机上按 ▶ 继续</p>
-  </section>
-
-  <!-- 过渡画面：下一首 -->
-  <section id="transition" class="screen hidden">
-    <p class="label">下一首</p>
-    <h2 id="tr-title"></h2>
-    <p id="tr-by"></p>
-  </section>
-
-  <!-- 浮层：不遮挡底部 25%（字幕区） -->
-  <div id="overlay">
-    <div id="now" class="pill hidden"></div>
-    <!-- 顶部中间的滚动条：下一首 / 谁点的 -->
-    <div id="ticker" class="hidden"><span id="ticker-text"></span></div>
-    <div id="corner-qr" class="hidden">
-      <img id="small-qr" class="qr" alt="二维码" />
-      <span>扫码点歌</span>
-    </div>
-    <div id="stalled" class="banner hidden">网络连接中断，正在重试…</div>
-    <div id="paused" class="banner hidden">已暂停</div>
-    <div id="ad" class="pill hidden">广告中，马上开始…</div>
-    <div id="toasts"></div>
-  </div>
-
-  <!-- 挡住 YouTube 页面的鼠标（不让点到 YouTube），同时用来检测鼠标移动 -->
-  <div id="mouse-catcher"></div>
-
-  <!-- 窗口控制：鼠标移动时出现，3 秒不动自动隐藏 -->
-  <div id="winbar" class="hidden">
-    <button id="btn-full" type="button">窗口模式</button>
-    <button id="btn-min" type="button">最小化</button>
-    <button id="btn-settings" type="button">设置</button>
-    <span class="keys">F2 设置 · F11 全屏 · Esc 退出全屏</span>
-  </div>
-
-  <script src="/socket.io/socket.io.js"></script>
-  <script type="module" src="player.js"></script>
+  <!-- 待机画面由扩展画在上面（extension/overlay.js）；这里只有第一次使用时的安装说明 -->
+  <main id="setup" class="hidden">
+    <h1>还差一步：安装遥控扩展</h1>
+    <p>LAN KTV 用这个扩展控制播放。只需要装一次，只装在 KTV 专用的 <span class="browser"></span> 里，不影响你平时用的浏览器。</p>
+    <ol>
+      <li>按 <kbd>Ctrl</kbd>+<kbd>T</kbd> 新开标签页，在地址栏输入 <code id="ext-url"></code> 回车</li>
+      <li>打开「开发者模式」开关（以后要一直开着，关掉后扩展会停用）</li>
+      <li>点「加载未打包的扩展程序」（Edge 叫「加载解压缩的扩展」），选择这个文件夹：<br />
+        <code id="ext-dir"></code> <button id="copy" type="button">复制路径</button></li>
+      <li>回到这个标签页，会自动继续</li>
+    </ol>
+    <p id="app-note" class="hidden">这个窗口没有地址栏：<button id="reopen" type="button">打开普通窗口来安装</button></p>
+  </main>
+  <script type="module" src="setup.js"></script>
 </body>
 </html>
